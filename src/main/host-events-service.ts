@@ -317,8 +317,9 @@ export class HostEventsService implements HostEventsApi {
   readonly saveRoutine = Effect.fn("HostEvents.saveRoutine")(function* (
     this: HostEventsService,
     input: SaveEventRoutineInput,
+    requesterId?: string,
   ) {
-    const { saved, secret } = yield* this.#saveRecord(input);
+    const { saved, secret } = yield* this.#saveRecord(input, requesterId);
     yield* this.syncRoutes({ all: false });
     const current = yield* eventStep(() => this.#options.routines.get(input.owner, saved.id) ?? saved);
     return { routine: eventRoutine(input.owner, current), secret };
@@ -334,8 +335,9 @@ export class HostEventsService implements HostEventsApi {
   readonly testRoutine = Effect.fn("HostEvents.testRoutine")(function* (
     this: HostEventsService,
     input: EventRoutineRef,
+    requesterId?: string,
   ) {
-    yield* toHostEventsFailure(this.#options.routines.test(input.owner, input.id));
+    yield* toHostEventsFailure(this.#options.routines.test(input.owner, input.id, requesterId));
   }).bind(this);
 
   readonly rotateSecret = Effect.fn("HostEvents.rotateSecret")(
@@ -454,6 +456,7 @@ export class HostEventsService implements HostEventsApi {
   readonly sendTestEvent = Effect.fn("HostEvents.sendTestEvent")(function* (
     this: HostEventsService,
     input: EventRoutineRef,
+    requesterId?: string,
   ): Effect.fn.Return<WebhookTestResult, HostEventsFailure> {
     const routine = yield* this.#requireRoutine(input);
     if (routine.trigger.kind !== "webhook")
@@ -479,6 +482,7 @@ export class HostEventsService implements HostEventsApi {
         body,
       },
       true,
+      requesterId,
     );
     if (received?.kind === "started")
       return { eventType, status: "started", reason: null, runId: runIdOf(received.run) };
@@ -593,9 +597,10 @@ export class HostEventsService implements HostEventsApi {
     this: HostEventsService,
     input: WebhookIngressDelivery,
     test: boolean,
+    testRequesterId?: string,
   ): Effect.fn.Return<ProcessedDelivery, HostEventsFailure> {
     const started = performance.now();
-    const outcome = yield* Effect.result(this.#process(input));
+    const outcome = yield* Effect.result(this.#process(input, testRequesterId));
     const processed = outcome._tag === "Success" ? outcome.success : null;
     const received = processed?.received ?? null;
     this.#options.onDelivery?.({
@@ -616,6 +621,7 @@ export class HostEventsService implements HostEventsApi {
   readonly #process = Effect.fn("HostEvents.process")(function* (
     this: HostEventsService,
     input: WebhookIngressDelivery,
+    testRequesterId?: string,
   ): Effect.fn.Return<ProcessedDelivery, HostEventsFailure> {
     if (this.#options.accountPrincipal() === null) return refused(503, "signed_out");
     if (input.body.byteLength > WEBHOOK_DELIVERY_BODY_BYTES_LIMIT) return refused(413, "too_large");
@@ -647,6 +653,7 @@ export class HostEventsService implements HostEventsApi {
       data: body.data,
       occurredAt: body.occurredAt ?? receivedAt,
       receivedAt,
+      testRequesterId,
     };
     const { owner } = route;
     const received: ReceivedDelivery =
@@ -683,7 +690,7 @@ export class HostEventsService implements HostEventsApi {
   }
 
   readonly #saveRecord = Effect.fn("HostEvents.saveRecord")(
-    function* (this: HostEventsService, input: SaveEventRoutineInput) {
+    function* (this: HostEventsService, input: SaveEventRoutineInput, requesterId?: string) {
       const { owner, trigger } = input;
       const routines = this.#options.routines;
       yield* this.#requireOwner(owner);
@@ -710,6 +717,7 @@ export class HostEventsService implements HostEventsApi {
           active: input.active,
           timezone: input.timezone,
           trigger: recordTrigger,
+          ...(owner.kind === "channel" && requesterId !== undefined ? { requesterIds: [requesterId] } : {}),
           ...(input.limitPolicy === undefined ? {} : { limitPolicy: input.limitPolicy }),
           ...(input.missedPolicy === undefined ? {} : { missedPolicy: input.missedPolicy }),
           ...(input.runIn === undefined ? {} : { runIn: input.runIn }),
