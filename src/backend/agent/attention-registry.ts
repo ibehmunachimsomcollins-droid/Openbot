@@ -265,6 +265,7 @@ function toolAnswer(
 function ownerCardCall(
   approval: AgentApproval,
   request: AppServerRequest,
+  retryScope: string | undefined,
 ): Omit<OwnerCardCall, "providerRequestId"> | null {
   if (request.answerBeforeMs === undefined || !isDynamicToolCall(request.params)) return null;
   const { threadId, turnId, tool } = request.params;
@@ -275,6 +276,7 @@ function ownerCardCall(
     scope: JSON.stringify(scope),
     threadId,
     turnId,
+    retryScope,
   };
 }
 
@@ -324,6 +326,7 @@ interface OwnerCardCall {
   scope: string;
   threadId: string;
   turnId: string;
+  retryScope: string | undefined;
   providerRequestId: RequestId;
   waiting?: true;
 }
@@ -340,6 +343,7 @@ interface ToolAnswer {
 interface HeldOwnerAnswer {
   threadId: string;
   turnId: string;
+  retryScope: string | undefined;
   answer: ToolAnswer;
 }
 
@@ -682,6 +686,7 @@ export interface AttentionRegistryOptions {
   linkWallet?: LinkWallet | null | undefined;
   nearWallet?: NearWallet | null | undefined;
   agentName?(agentId: string): string | undefined;
+  recordPromptResponder?(agentId: string, threadId: string, turnId: string, personId: string): boolean;
   noteVaultChange?(agentId: string, threadId: string, turnId: string, text: string): void;
   apiKeys?: AgentApiKeys | null | undefined;
   codexSubagentParent?(childThreadId: string): CodexSubagentParent | undefined;
@@ -731,6 +736,7 @@ export class AttentionRegistry {
   readonly #linkWallet: LinkWallet | null;
   readonly #nearWallet: NearWallet | null;
   readonly #agentName: (agentId: string) => string | undefined;
+  readonly #recordPromptResponder: NonNullable<AttentionRegistryOptions["recordPromptResponder"]>;
   readonly #noteVaultChange: (agentId: string, threadId: string, turnId: string, text: string) => void;
   readonly #apiKeys: AgentApiKeys | null;
   readonly #codexSubagentParent: (childThreadId: string) => CodexSubagentParent | undefined;
@@ -765,6 +771,7 @@ export class AttentionRegistry {
     this.#linkWallet = options.linkWallet ?? null;
     this.#nearWallet = options.nearWallet ?? null;
     this.#agentName = options.agentName ?? (() => undefined);
+    this.#recordPromptResponder = options.recordPromptResponder ?? (() => true);
     this.#noteVaultChange = options.noteVaultChange ?? (() => undefined);
     this.#apiKeys = options.apiKeys ?? null;
     this.#lateAnswerTarget = options.lateAnswerTarget ?? (() => null);
@@ -1090,7 +1097,6 @@ export class AttentionRegistry {
       }
       const uiBlockResponse = pending.uiBlock ? uiBlockAnswer(pending.uiBlock.spec, answers, responder) : null;
       const preview = uiBlockResponse ? edit.preview : undefined;
-      this.#routines.markRunningForTurn(getString(pending.params, "turnId"));
 
       const result = pending.uiBlock?.apiKey
         ? apiKeyPromptResult(pending.uiBlock.blockId, saved?.key ?? null)
@@ -1113,6 +1119,12 @@ export class AttentionRegistry {
                         Object.entries(answers).map(([id, values]) => [id, { answers: values }]),
                       ),
                     };
+      if (
+        responder?.sender &&
+        !this.#recordPromptResponder(pending.agentId, pending.publicThreadId, pending.turnId, responder.sender.id)
+      )
+        throw new InactiveAttentionRequest(sourceText("error.backend.promptInactive"));
+      this.#routines.markRunningForTurn(getString(pending.params, "turnId"));
       if (!pending.detached) pending.client.respond(pending.id, result);
       this.#prompts.delete(input.requestId);
       clearTimeout(pending.autoAnswer?.timer);
@@ -1551,7 +1563,12 @@ export class AttentionRegistry {
     client: AgentClient,
     request: AppServerRequest,
     approval: AgentApproval,
-    options: { readonly alwaysAsk?: boolean; readonly ownerOnly?: boolean; readonly callAgain?: boolean } = {},
+    options: {
+      readonly alwaysAsk?: boolean;
+      readonly ownerOnly?: boolean;
+      readonly callAgain?: boolean;
+      readonly retryScope?: string;
+    } = {},
   ) {
     return (yield* this.#awaitToolAnswer(client, request, approval, options)).decision;
   }).bind(this);
@@ -1626,17 +1643,18 @@ export class AttentionRegistry {
       readonly needsPhone?: boolean;
       readonly media?: MediaApprovalOffer;
       readonly callAgain?: boolean;
+      readonly retryScope?: string;
     },
   ) {
     if (request.signal?.aborted) return { decision: "cancel" } as const;
     const alwaysAsk = options.alwaysAsk || options.ownerOnly;
     if (!alwaysAsk && this.#answersForAgent(approval.agentId)) return { decision: "accept" } as const;
-    const call = options.ownerOnly && options.callAgain ? ownerCardCall(approval, request) : null;
+    const call = options.ownerOnly && options.callAgain ? ownerCardCall(approval, request, options.retryScope) : null;
     if (call) {
       const held = this.#heldOwnerAnswers.get(call.key);
       if (held) {
         this.#heldOwnerAnswers.delete(call.key);
-        return held.answer;
+        return held.retryScope === call.retryScope ? held.answer : ({ decision: "cancel" } as const);
       }
     }
     const answer = Deferred.makeUnsafe<ToolAnswer>();
@@ -1648,6 +1666,10 @@ export class AttentionRegistry {
           (pending) => pending.ownerCall?.waiting && pending.ownerCall.key === call.key,
         )
       : undefined;
+    if (call && waiting && waiting.ownerCall?.retryScope !== call.retryScope) {
+      this.#closeReplacedOwnerCards(call.scope);
+      return { decision: "cancel" } as const;
+    }
     if (call && !waiting) this.#closeReplacedOwnerCards(call.scope);
     const pending = waiting
       ? Object.assign(waiting, { client, decide, ownerCall })
@@ -1681,6 +1703,7 @@ export class AttentionRegistry {
       this.#heldOwnerAnswers.set(call.key, {
         threadId: call.threadId,
         turnId: call.turnId,
+        retryScope: call.retryScope,
         answer: toolAnswer(decision, responder, choice),
       });
     };
