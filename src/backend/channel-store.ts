@@ -219,12 +219,28 @@ interface ChannelChange {
   assignments: ChannelAssignment[];
 }
 
+const TASK_REVISION_CACHE_CHANNELS = 16;
+const TASK_REVISION_CACHE_TASKS = 128;
+
+interface TaskRevisionSearch {
+  taskId: string;
+  firstRevision: number;
+  beforeRevision: number;
+  assignedRevisions: readonly number[];
+}
+
+interface ChannelTaskRevisionCache {
+  firstEvent: number;
+  tasks: Map<string, { query: string; snapshots: ChannelTask[] }>;
+}
+
 export class ChannelStore {
   readonly #completedMessageChanges = new Map<string, number>();
   readonly #unreadCounts = new Map<string, Map<string, number>>();
   readonly #taskCounts = new Map<string, TaskCounts>();
-  #countsConnection: DatabaseSync | null = null;
-  #countsDataVersion: unknown = null;
+  readonly #taskRevisionCache = new Map<string, ChannelTaskRevisionCache>();
+  #readCacheConnection: DatabaseSync | null = null;
+  #readCacheDataVersion: unknown = null;
 
   #memberFolders: { connection: DatabaseSync; folders: ReadonlyMap<string, readonly string[]> } | null = null;
 
@@ -276,15 +292,16 @@ export class ChannelStore {
     this.#taskCounts.delete(channelId);
   }
 
-  #keepsCounts(): boolean {
+  #keepsReadCache(): boolean {
     const db = this.database.connection;
     if (db.isTransaction) return false;
     const dataVersion = databaseRow(cachedStatement(db, "PRAGMA data_version").get())?.data_version;
-    if (db !== this.#countsConnection || dataVersion !== this.#countsDataVersion) {
+    if (db !== this.#readCacheConnection || dataVersion !== this.#readCacheDataVersion) {
       this.#unreadCounts.clear();
       this.#taskCounts.clear();
-      this.#countsConnection = db;
-      this.#countsDataVersion = dataVersion;
+      this.#taskRevisionCache.clear();
+      this.#readCacheConnection = db;
+      this.#readCacheDataVersion = dataVersion;
     }
     return true;
   }
@@ -360,10 +377,14 @@ export class ChannelStore {
     );
   }
 
-  list(memberId: string, signedOutMessagesAreTheirs = false): ChannelSummary[] {
+  list(
+    memberId: string,
+    signedOutMessagesAreTheirs = false,
+    messageVisible?: (entry: ChannelMessage) => boolean,
+  ): ChannelSummary[] {
     const excludedId = signedOutMessagesAreTheirs ? SIGNED_OUT_CHANNEL_MEMBER_ID : memberId;
     const rows = databaseRows(cachedStatement(this.database.connection, CHANNEL_SUMMARY_ROWS_SQL).all());
-    const keepsCounts = this.#keepsCounts();
+    const keepsCounts = this.#keepsReadCache();
     const threads = new Map<string, ChannelThread[]>();
     for (const row of databaseRows(cachedStatement(this.database.connection, CHANNEL_THREADS_SQL).all())) {
       const channelId = requiredStringColumn(row, "channel_id");
@@ -382,15 +403,16 @@ export class ChannelStore {
         unreadCount: this.#unreadCount(channel.id, memberId, excludedId, keepsCounts),
         activeTasks: tasks.running,
         openTasks: tasks.open,
-        lastMessage: latest
-          ? {
-              authorName: latest.author.name,
-              author: { kind: latest.author.kind, id: latest.author.id },
-              status: latest.message.status,
-              text: previewText(latest),
-              at: latest.message.createdAt,
-            }
-          : null,
+        lastMessage:
+          latest && (messageVisible?.(latest) ?? true)
+            ? {
+                authorName: latest.author.name,
+                author: { kind: latest.author.kind, id: latest.author.id },
+                status: latest.message.status,
+                text: previewText(latest),
+                at: latest.message.createdAt,
+              }
+            : null,
         threads: (threads.get(channel.id) ?? []).filter((thread) =>
           channel.members.some((item) => item.agentId === thread.agentId),
         ),
@@ -468,13 +490,13 @@ export class ChannelStore {
     return value;
   }
 
-  messagesById(channelId: string, messageIds: readonly string[]): ChannelMessage[] {
+  messagesById(channelId: string, messageIds: readonly string[], includeDeleted = false): ChannelMessage[] {
     if (!messageIds.length) return [];
     return databaseRows(
       cachedStatement(
         this.database.connection,
         `SELECT message_json FROM projection_channel_messages
-          WHERE channel_id = ? AND message_id IN (SELECT value FROM json_each(?)) AND ${SHOWN_MESSAGE_SQL}`,
+          WHERE channel_id = ? AND message_id IN (SELECT value FROM json_each(?))${includeDeleted ? "" : ` AND ${SHOWN_MESSAGE_SQL}`}`,
       ).all(channelId, JSON.stringify(messageIds)),
     ).map((row) => {
       const value = JSON.parse(requiredStringColumn(row, "message_json"));
@@ -530,6 +552,85 @@ export class ChannelStore {
         .prepare("SELECT assignment_json FROM projection_channel_assignments WHERE channel_id = ? ORDER BY rowid")
         .all(channelId),
     ).map((row) => decodeAssignment(JSON.parse(requiredStringColumn(row, "assignment_json"))));
+  }
+
+  taskAssignments(channelId: string, taskIds: readonly string[]): ChannelAssignment[] {
+    if (!taskIds.length) return [];
+    return databaseRows(
+      cachedStatement(
+        this.database.connection,
+        `SELECT assignment_json FROM projection_channel_assignments
+          WHERE channel_id = ? AND task_id IN (SELECT value FROM json_each(?))`,
+      ).all(channelId, JSON.stringify(taskIds)),
+    ).map((row) => decodeAssignment(JSON.parse(requiredStringColumn(row, "assignment_json"))));
+  }
+
+  #cachedTaskRevisions(channelId: string): ChannelTaskRevisionCache["tasks"] | undefined {
+    if (!this.#keepsReadCache()) return undefined;
+    const firstEvent = Number(
+      databaseRow(
+        cachedStatement(
+          this.database.connection,
+          "SELECT MIN(sequence) AS sequence FROM orchestration_events WHERE aggregate_type = 'channel' AND aggregate_id = ?",
+        ).get(channelId),
+      )?.sequence ?? 0,
+    );
+    const kept = this.#taskRevisionCache.get(channelId);
+    const entry: ChannelTaskRevisionCache = kept?.firstEvent === firstEvent ? kept : { firstEvent, tasks: new Map() };
+    this.#taskRevisionCache.delete(channelId);
+    this.#taskRevisionCache.set(channelId, entry);
+    for (const id of this.#taskRevisionCache.keys()) {
+      if (this.#taskRevisionCache.size <= TASK_REVISION_CACHE_CHANNELS) break;
+      this.#taskRevisionCache.delete(id);
+    }
+    return entry.tasks;
+  }
+
+  unassignedTaskRevisions(channelId: string, tasks: readonly TaskRevisionSearch[]): readonly ChannelTask[] {
+    const cache = this.#cachedTaskRevisions(channelId);
+    const found: ChannelTask[] = [];
+    const missing: TaskRevisionSearch[] = [];
+    for (const task of tasks) {
+      const entry = cache?.get(task.taskId);
+      if (entry?.query === JSON.stringify(task)) {
+        for (const snapshot of entry.snapshots) found.push(snapshot);
+      } else missing.push(task);
+    }
+    if (!missing.length) return found;
+    const rows = databaseRows(
+      cachedStatement(
+        this.database.connection,
+        `SELECT saved.value AS task_json
+           FROM orchestration_events AS event
+           JOIN json_each(event.payload_json, '$.tasks') AS saved
+           JOIN json_each(?) AS target ON json_extract(saved.value, '$.id') = json_extract(target.value, '$.taskId')
+          WHERE event.aggregate_type = 'channel' AND event.aggregate_id = ? AND event.event_type = 'channel.changed'
+            AND json_extract(saved.value, '$.revision')
+              BETWEEN json_extract(target.value, '$.firstRevision') AND json_extract(target.value, '$.beforeRevision') - 1
+            AND json_extract(saved.value, '$.revision') NOT IN
+              (SELECT value FROM json_each(target.value, '$.assignedRevisions'))`,
+      ).all(JSON.stringify(missing), channelId),
+    );
+    const snapshots = new Map<string, ChannelTask[]>();
+    for (const row of rows) {
+      const task = JSON.parse(requiredStringColumn(row, "task_json"));
+      if (!isChannelTask(task)) throw new Error("Invalid stored channel task.");
+      found.push(task);
+      const history = snapshots.get(task.id);
+      if (history) history.push(task);
+      else snapshots.set(task.id, [task]);
+    }
+    if (cache) {
+      for (const task of missing) {
+        cache.delete(task.taskId);
+        cache.set(task.taskId, { query: JSON.stringify(task), snapshots: snapshots.get(task.taskId) ?? [] });
+      }
+      for (const id of cache.keys()) {
+        if (cache.size <= TASK_REVISION_CACHE_TASKS) break;
+        cache.delete(id);
+      }
+    }
+    return found;
   }
 
   agentAssignments(channelId: string, agentId: string): ChannelAssignment[] {
@@ -648,7 +749,7 @@ export class ChannelStore {
     if (hasOlder) messages.shift();
     return {
       channel: this.get(channelId),
-      tasks: this.tasks(channelId),
+      tasks: this.tasks(channelId).map(({ restartRequesterIds: _requesters, ...task }) => task),
       messages,
       olderCursor: hasOlder ? (messages[0]?.sequence ?? null) : null,
       throughSequence: this.latestSequence(channelId),
@@ -715,7 +816,13 @@ export class ChannelStore {
     const messages = change.messages.filter(
       (message) => isDeletedChannelMessage(message) || deleted.get(channel.id, message.id) === undefined,
     );
-    const payload = { ...change, channel, messages };
+    const tasks = change.tasks.map((task) => {
+      const saved = this.task(channel.id, task.id)?.restartRequesterIds;
+      return saved?.length
+        ? { ...task, restartRequesterIds: [...new Set([...saved, ...(task.restartRequesterIds ?? [])])] }
+        : task;
+    });
+    const payload = { ...change, channel, messages, tasks };
     return this.database.dispatch(
       commandId,
       [{ aggregateType: "channel", aggregateId: channel.id, eventType: "channel.changed", payload }],
@@ -877,6 +984,8 @@ export class ChannelStore {
 
   private project(db: DatabaseSync, change: ChannelChange): void {
     this.#forgetCounts(change.channel.id);
+    const taskRevisions = this.#taskRevisionCache.get(change.channel.id)?.tasks;
+    if (taskRevisions) for (const task of change.tasks) taskRevisions.delete(task.id);
     this.#replaceMemberFolders(
       db,
       change.channel.id,
@@ -1106,6 +1215,7 @@ export class ChannelStore {
       ],
       (db) => {
         this.#forgetCounts(channelId);
+        this.#taskRevisionCache.delete(channelId);
         this.#replaceMemberFolders(db, channelId, null);
         const memoryIds = databaseRows(
           db.prepare("SELECT memory_id FROM projection_channel_memories WHERE channel_id = ?").all(channelId),
@@ -1290,6 +1400,7 @@ export class ChannelStore {
   rebuild(channelId: string): void {
     const db = this.database.connection;
     this.#forgetCounts(channelId);
+    this.#taskRevisionCache.delete(channelId);
     withTransaction(db, () => {
       const events = databaseRows(
         db
