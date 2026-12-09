@@ -232,6 +232,10 @@ import {
   createClaudeUserSetupPreferenceStore,
 } from "./claude-user-setup-preference-store";
 import { ClientBrowserHub } from "./client-browser-hub";
+import {
+  type CommandCodeTasteLearningControl,
+  createCommandCodeTasteLearningControl,
+} from "./command-code-taste-learning";
 import { createComputerIdle } from "./computer-idle";
 import { ComputerUseDisplayAwake, caffeinateDisplayHold } from "./computer-use-display-awake";
 import { ComputerUseHighlightController } from "./computer-use-highlight-window";
@@ -852,6 +856,7 @@ export interface ApplicationServices {
   serverSharedInstructions: ServerSharedInstructionsPreferenceStore;
   promptCacheTtl: PromptCacheTtlPreferenceStore;
   claudeUserSetup: ClaudeUserSetupControl;
+  commandCodeTasteLearning: CommandCodeTasteLearningControl;
   cacheExpiryCompaction: CacheExpiryCompactionControl;
   mediaApprovalCredits: MediaApprovalCreditsControl;
   creditAsks: CreditAsksControl;
@@ -2662,6 +2667,9 @@ export async function createApplicationServices({
   promptCacheTtl.onChange(() => service.notifyProviderSettingsChanged());
   const cacheExpiryCompactionSetting = cacheExpiryCompactionControl(cacheExpiryCompaction);
   const claudeUserSetupSetting = claudeUserSetupControl(claudeUserSetup, () => service.notifyProviderSettingsChanged());
+  const commandCodeTasteLearning = createCommandCodeTasteLearningControl({
+    changed: () => service.notifyProviderSettingsChanged(),
+  });
   const claudeCompactWindowSetting = claudeCompactWindowControl(claudeCompactWindow, () =>
     service.notifyProviderSettingsChanged(),
   );
@@ -5170,6 +5178,7 @@ export async function createApplicationServices({
     serverSharedInstructions,
     promptCacheTtl,
     claudeUserSetup: claudeUserSetupSetting,
+    commandCodeTasteLearning,
     cacheExpiryCompaction: cacheExpiryCompactionSetting,
     mediaApprovalCredits: mediaApprovalCreditsSetting,
     creditAsks,

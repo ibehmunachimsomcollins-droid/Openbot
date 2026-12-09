@@ -67,7 +67,9 @@ import {
   cliSpawnTarget,
   forgetWindowsLookups,
   isVersion,
+  rewriteLoginHint,
 } from "./../cli";
+import { readCommandCodeUsage } from "./../commandcode-usage";
 import { readCursorUsage } from "./../cursor-usage";
 import { CUSTOM_AGENT_MODELS_LISTED } from "./../custom-acp-agents-client";
 import { DISK_RESTORE_WAIT_MS, diskRestoring, providerCheckTimeoutMs } from "../disk-restore";
@@ -78,7 +80,7 @@ import { McpHandoffLog } from "./../mcp-handoff-log";
 import { grokMcpServerName, providerMcpServerName } from "./../mcp-provider-shapes";
 import { customProvidersOn, openCodeSignInMessage } from "./../opencode-config";
 import { readOpenCodeGoUsage } from "./../opencode-usage";
-import type { ProcessConfinement } from "../process-confinement";
+import { canConfineProcesses, type ProcessConfinement } from "../process-confinement";
 import type { RunningProcess } from "../process-launch";
 import {
   type AccountLoginCompletedResult,
@@ -146,9 +148,11 @@ import {
   mcpProviderFailureKind,
 } from "./provider-diagnostics";
 import {
+  emittedProviderError,
   isProviderTimeout,
   orNewSavedSignIn,
   providerFailureStatus,
+  providerFailureText,
   setProviderStatus,
   updateProviderStatus,
   waitForSignInProcess,
@@ -300,6 +304,7 @@ const SPAWN_ENVIRONMENT_PROVIDERS: readonly AgentProvider[] = [
   "devin",
   "copilot",
   "mistral",
+  "commandcode",
   "hermes",
   "acp",
 ];
@@ -1132,9 +1137,14 @@ export class ProviderRuntime implements ProviderPort {
     if (this.#clientFactory) return this.#clientFactory(provider, cli, undefined, accountEnvironment);
     const context = accountEnvironment ? { ...this.#credentials, accountEnvironment } : this.#credentials;
     const driver = requireProviderDriver(provider);
+    // A side session (profile, side question, memory review) answers with text only, so it needs no
+    // workspace write access. A driver that accepts the confinement gets an empty workspace; the
+    // rest keep their previous start. Only macOS can enforce this today.
+    const confinement: ProcessConfinement | undefined = canConfineProcesses() ? { writableRoots: [] } : undefined;
     if (purpose === "media" && driver.createMediaClient)
-      return driver.createMediaClient(cli, this.#requestTimeoutMs, context);
-    if (driver.createProfileClient) return driver.createProfileClient(cli, this.#requestTimeoutMs, context);
+      return driver.createMediaClient(cli, this.#requestTimeoutMs, context, confinement);
+    if (driver.createProfileClient)
+      return driver.createProfileClient(cli, this.#requestTimeoutMs, context, confinement);
     return driver.createClient(cli, this.#requestTimeoutMs, context);
   }
 
@@ -1195,6 +1205,9 @@ export class ProviderRuntime implements ProviderPort {
             );
           } else if (provider === "cursor") {
             usage = normalizeAccountUsage(yield* readCursorUsage().pipe(toProviderOperationFailed, deadline));
+          } else if (provider === "commandcode") {
+            const env = { ...process.env, ...this.#credentials.agentEnvironment?.() };
+            usage = normalizeAccountUsage(yield* readCommandCodeUsage(env).pipe(toProviderOperationFailed, deadline));
           } else if (provider === "kimi") {
             const cli = this.#cli.get(provider);
             if (!cli) return null;
@@ -1941,7 +1954,14 @@ export class ProviderRuntime implements ProviderPort {
       case "terminal":
         yield* this.#cancelCliLogin(provider);
         yield* this.#cliLogin
-          .start(provider, (cli) => startProviderTerminalLogin(cli, signIn.timeoutMs))
+          .start(provider, (cli) =>
+            startProviderTerminalLogin(cli, {
+              timeoutMs: signIn.timeoutMs,
+              ...(signIn.argv ? { argv: signIn.argv } : {}),
+              ...(signIn.env ? { env: signIn.env } : {}),
+              ...(signIn.hidden ? { hidden: true } : {}),
+            }),
+          )
           .pipe(toProviderOperationFailed);
         return this.status();
       case "muse-device": {
@@ -2284,8 +2304,13 @@ export class ProviderRuntime implements ProviderPort {
     provider: AgentProvider,
   ) {
     const browser = requireProviderDriver(provider).signIn.kind === "browser";
+    // Cancel is not a silent no-op: Settings has to say the attempt ended, in the user's language,
+    // instead of falling back to "OpenBot could not connect". Sign-out keeps the silence below.
+    const message = sourceText("error.provider.terminalLoginCancelled");
     return yield* this.#runProviderConnectionCommand(provider, () =>
-      (browser ? this.#codexLogin.cancel(null) : this.#cancelCliLogin(provider)).pipe(Effect.map(() => this.status())),
+      (browser ? this.#codexLogin.cancel(null) : this.#cancelCliLogin(provider, message)).pipe(
+        Effect.map(() => this.status()),
+      ),
     );
   }).bind(this);
 
@@ -3723,13 +3748,13 @@ export class ProviderRuntime implements ProviderPort {
   ): void {
     const hasActiveClient = this.#clients.has(provider) || (keepsReleased && this.#released.has(provider));
     const fallbackMessage = `OpenBot could not connect ${providerLabel(provider)}. Try again.`;
-    const rawMessage = error instanceof Error ? error.message : String(error);
+    const rawMessage = providerFailureText(error);
     const readable =
       matchingSourceKeys(rawMessage).length > 0 ||
       error instanceof ProviderSignInError ||
       /^(ChatGPT connection|OpenBot)/u.test(rawMessage);
     if (isProviderTimeout(error) || !readable) this.#recordProviderError(provider, error);
-    const message = readable ? redactText(rawMessage) : fallbackMessage;
+    const message = readable ? rewriteLoginHint(redactText(rawMessage), provider) : fallbackMessage;
     const status = hasActiveClient
       ? {
           state: "available" as const,
@@ -3931,8 +3956,11 @@ export class ProviderRuntime implements ProviderPort {
     );
   });
 
-  #cancelCliLogin(provider: AgentProvider): Effect.Effect<void, ProviderOperationFailed> {
-    return this.#cliLogin.cancel(provider, null).pipe(toProviderOperationFailed);
+  #cancelCliLogin(
+    provider: AgentProvider,
+    message: string | null = null,
+  ): Effect.Effect<void, ProviderOperationFailed> {
+    return this.#cliLogin.cancel(provider, message).pipe(toProviderOperationFailed);
   }
 
   readonly #connect = Effect.fn("ProviderRuntime.connect")(function* (
@@ -4129,7 +4157,10 @@ export class ProviderRuntime implements ProviderPort {
                         { cause: error },
                       )
                     : error;
-              const message = this.#redactMcp(failed instanceof Error ? failed.message : String(failed));
+              const message = rewriteLoginHint(
+                this.#redactMcp(failed instanceof Error ? failed.message : String(failed)),
+                provider,
+              );
               const failure = providerFailureStatus(provider, failed, cli?.version);
               this.#setStatus({
                 providers: updateProviderStatus(this.#status.providers, provider, {
@@ -4815,7 +4846,14 @@ export class ProviderRuntime implements ProviderPort {
       const cause = classifyFailure(error);
       context = { causeCode: cause === "unknown" ? "provider_exited" : cause };
     }
-    this.#emitError(`${provider}_${kind}`, error, agentId, context);
+    // The log and the failure signal classify the original error; only the shown text is rewritten.
+    const shown =
+      typeof error === "string"
+        ? emittedProviderError(provider, error)
+        : error instanceof Error
+          ? emittedProviderError(provider, error)
+          : error;
+    this.#emitError(`${provider}_${kind}`, shown, agentId, context);
     this.#setStatus({});
   }
 
@@ -4882,7 +4920,7 @@ export class ProviderRuntime implements ProviderPort {
 
   #recordProviderError(provider: AgentProvider, error: unknown): void {
     const message = shortenDiagnostic(
-      this.#redactMcp(redactText(error instanceof Error ? error.message : String(error))),
+      this.#redactMcp(rewriteLoginHint(redactText(providerFailureText(error)), provider)),
     );
     this.#errorSerial += 1;
     this.#lastErrors.set(provider, { message, at: Date.now(), serial: this.#errorSerial });
@@ -4895,6 +4933,22 @@ export class ProviderRuntime implements ProviderPort {
     model?: string,
     emit = true,
   ) {
+    if (client.provider === "commandcode") {
+      const env = client.providerEnvironment?.() ?? { ...process.env, ...this.#credentials.agentEnvironment?.() };
+      const usage = normalizeAccountUsage(yield* readCommandCodeUsage(env).pipe(toProviderOperationFailed));
+      const limit = usage.limits[0];
+      if (limit) {
+        this.#noteCredits(client, limit);
+        if (this.#clients.get(client.provider) === client) {
+          this.#keepUsage(client.provider, usage);
+          this.#usageGate(client.provider).succeeded();
+        }
+      } else {
+        this.#usageUnreported.add(client.provider);
+      }
+      if (emit) this.#emit({ type: "usage-changed", usage: structuredClone(usage) });
+      return structuredClone(usage);
+    }
     if (client.provider === "codex" && !(yield* this.#readCodexRoute(client))) {
       if (this.#clients.get(client.provider) === client) {
         this.#lastUsage.delete(client.provider);
