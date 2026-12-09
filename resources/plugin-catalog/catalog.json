@@ -1443,6 +1443,12 @@
       "detailSha256": "a91a28e7f52f0283d427f6891850a694a3a24881b2a25e430f778756ac30c0ab"
     },
     {
+      "slug": "the-seo-agent",
+      "version": "1.0.0",
+      "featured": false,
+      "detailSha256": "ec64ff38e8223bbf5e919c71a97e467bcae553bd2e3957d53798968b85dd9963"
+    },
+    {
       "slug": "tinyfish",
       "version": "1.0.0",
       "featured": false,
