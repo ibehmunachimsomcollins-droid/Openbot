@@ -943,7 +943,7 @@ export const messages = {
     "名称、标志、时区、个性、助手默认值、模型选择、记忆和技能设置，以及每个人的通知级别和置顶项。",
   "settings.transfer.export.settingsDescription":
     "MCP 服务器、自定义模型服务商、侧边栏分组、自动化任务流程和共享技能。",
-  "settings.transfer.export.historyDescription": "包括对话、侧边讨论和频道消息，以及对话消息中的文件。文件可能很大。",
+  "settings.transfer.export.historyDescription": "包括对话、侧边话题和频道消息，以及对话消息中的文件。文件可能很大。",
   "settings.transfer.export.chooseAgents": "选择助手（{selected} / {total}）",
   "settings.transfer.export.hideAgents": "隐藏助手",
   "settings.transfer.export.agentsLabel": "要导出的助手",

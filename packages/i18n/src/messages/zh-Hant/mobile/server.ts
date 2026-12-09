@@ -767,7 +767,7 @@ export const messages = {
   "mobile.server.vault.twoStep.codeLoading": "正在載入驗證碼…",
   "mobile.server.vault.twoStep.codeFailed": "無法載入驗證碼。OpenBot 會在 30 秒後重試。",
   "mobile.server.vault.twoStep.theSite": "該網站",
-  "mobile.server.vault.twoStep.noSetup": "沒有正在進行的設定。請開啟該登入資訊，再選擇「重新設定」。",
+  "mobile.server.vault.twoStep.noSetup": "沒有正在進行的設定。請開啟該登入資訊，再次選擇「設定」。",
   "mobile.server.vault.twoStep.setupTitle": "設定兩步驗證碼",
   "mobile.server.vault.twoStep.setupIntro":
     "在 {site} 上用身份驗證器應用開啟兩步驗證。網站顯示QR 碼時，掃描它或把它的金鑰交給 OpenBot。",
@@ -1467,7 +1467,7 @@ export const messages = {
   "mobile.server.customProviders.idPattern": "請使用小寫字母、數字、連字元或下劃線，並以字母或數字開頭。",
   "mobile.server.customProviders.idBuiltIn": "OpenBot 已有名為 {id} 的供應商。請選擇其他 ID。",
   "mobile.server.customProviders.idTaken": "該伺服器已有名為 {id} 的端點。請選擇其他 ID。",
-  "mobile.server.customProviders.baseUrl": "Base URL",
+  "mobile.server.customProviders.baseUrl": "基礎 URL",
   "mobile.server.customProviders.baseUrlHint": "伺服器會呼叫該地址。127.0.0.1 指的是伺服器所在的電腦，不是這部手機。",
   "mobile.server.customProviders.baseUrlInvalid": "請輸入完整的 URL，例如 {example}。",
   "mobile.server.customProviders.baseUrlProtocol": "請使用 http:// 或 https:// 開頭的 URL。",

@@ -13,7 +13,7 @@ export const messages = {
   "mobile.watch.action.listen": "收听",
   "mobile.watch.action.stop": "停止",
   "mobile.watch.action.send": "发送",
-  "mobile.watch.action.again": "再来一次",
+  "mobile.watch.action.again": "重来",
   "mobile.watch.action.retry": "重试",
   "mobile.watch.approval.tooLong": "该请求对手表来说太长。请在 iPhone 上查看全文后再允许。",
   "mobile.watch.approval.where": "位置：{path}",

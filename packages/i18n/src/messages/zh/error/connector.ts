@@ -20,7 +20,7 @@ export const messages = {
   "error.connector.linkUnreachable": "OpenBot 无法连接 Link：{detail}",
   "error.connector.linkExpired": "Link 连接已过期。请重新连接 Link。",
   "error.connector.linkNotConnected": "Link 未连接。请在“服务器设置 > 保险库 > 银行卡”中连接。",
-  "error.connector.linkNoCard": "该 Link 账号没有银行卡。请在 Link 中添加银行卡。",
+  "error.connector.linkNoCard": "该 Link 账户没有银行卡。请在 Link 中添加银行卡。",
   "error.connector.linkFileUnreadable": "无法读取 Link 连接文件。",
   "error.connector.linkFileTooLarge": "Link 连接文件过大。",
   "error.connector.nearSignIn": "请登录 OpenBot 以使用加密钱包。",

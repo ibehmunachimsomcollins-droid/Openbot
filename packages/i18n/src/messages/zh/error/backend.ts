@@ -326,7 +326,7 @@ export const messages = {
   "error.backend.mcpAppReconnect":
     "ChatGPT 上的 {name} 要求你重新登录。请在 ChatGPT 上重新连接 {name}，然后再次询问助手。",
   "error.backend.mcpAppAutoReview":
-    "助手的访问权限为“先询问”或“完全访问”时，该 ChatGPT 应用无法运行。该应用需要 Codex 的自动审批审核，OpenBot 暂不支持。你可以在助手设置中把“访问”改为“仅工作区”，然后再次询问助手。",
+    "助手的访问权限为“先询问”或“完全访问”时，该 ChatGPT 应用无法运行。该应用需要 Codex 的自动审批审核，OpenBot 暂不支持。你可以在助手设置中把“访问权限”改为“仅工作区”，然后再次询问助手。",
   "error.backend.mcpServerSignInPage":
     "MCP 服务器 {name} 要求你在网页上登录。OpenBot 不会为服务器打开该页面，因此拒绝了请求。请在“市场”的“应用”中打开 {name} 并登录，然后再次询问助手。",
   "error.backend.mcpServerRequestDeclined": "MCP 服务器 {name} 提出了 OpenBot 无法显示的请求，因此 OpenBot 拒绝了它。",

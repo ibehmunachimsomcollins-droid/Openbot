@@ -85,7 +85,7 @@ export const messages = {
   "status.agent.workflowDelete": "刪除工作流 {title} 及其執行記錄和版本。其未完成的步驟會停止。",
   "status.agent.deleteAgents": "刪除 {agents} 及其聊天和檔案。此操作無法撤銷。",
   "status.agent.vaultCardFillFrames": "銀行卡欄位位於來自 {origins} 的框架中。",
-  "status.agent.linkCardFill": "請在 {site} 上填寫一次性 Link 卡 {card}。你已在 Link 中批准向 {merchant} 付款。",
+  "status.agent.linkCardFill": "在 {site} 上填入一次性 Link 卡 {card}。你已在 Link 中批准向 {merchant} 付款。",
   "status.agent.nearSignatureReceived": "OpenBot 已收到簽名。你可以關閉此分頁。",
   "status.agent.nearSignatureUnknown": "OpenBot 沒有在等待此簽名。請在 OpenBot 中重新開始。",
   "status.agent.nearPayment": "為 {domain} 從加密錢包向 {recipient} 支付 {amount} {symbol}：{reason}",

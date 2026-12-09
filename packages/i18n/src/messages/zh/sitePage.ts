@@ -102,7 +102,7 @@ export const messages = {
   "sitePage.report.sentBody": "谢谢，我们已收到你的举报。",
   "sitePage.report.home": "前往首页",
   "sitePage.credits.title": "OpenBot 积分费用",
-  "sitePage.credits.description": "OpenBot 中每个图片、视频、头像、编辑和音频模型各使用多少积分。",
+  "sitePage.credits.description": "OpenBot 中每个图片、视频、数字人、编辑和音频模型各使用多少积分。",
   "sitePage.credits.heading": "积分能买什么",
   "sitePage.credits.intro":
     "每次生成都会使用积分。生成失败不使用积分。视频按每秒使用积分。价格随分辨率变化，部分视频还随声音变化。",
@@ -111,7 +111,7 @@ export const messages = {
   "sitePage.credits.all": "全部",
   "sitePage.credits.video.title": "视频",
   "sitePage.credits.image.title": "图片",
-  "sitePage.credits.avatar.title": "头像与口型同步",
+  "sitePage.credits.avatar.title": "数字人与口型同步",
   "sitePage.credits.edit.title": "编辑与放大",
   "sitePage.credits.audio.title": "音频",
   "sitePage.credits.model": "模型",

@@ -38,7 +38,7 @@ export const messages = {
   "extension.home.chats": "對話",
   "extension.home.search": "搜尋，或輸入 @ 開始討論串",
   "extension.home.results": "結果",
-  "extension.home.startThread": "開始討論串，物件：",
+  "extension.home.startThread": "選擇助手開始討論串",
   "extension.home.noMatch": "沒有匹配的助手。",
   "extension.home.noAgents": "該伺服器還沒有助手。",
   "extension.home.serverMenu": "伺服器和帳號",

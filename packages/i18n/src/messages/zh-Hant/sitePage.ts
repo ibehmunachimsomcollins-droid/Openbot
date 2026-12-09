@@ -103,7 +103,7 @@ export const messages = {
   "sitePage.report.sentBody": "謝謝，我們已收到你的檢舉。",
   "sitePage.report.home": "前往首頁",
   "sitePage.credits.title": "OpenBot 點數費用",
-  "sitePage.credits.description": "OpenBot 中每個圖片、影片、頭像、編輯和音訊模型各使用多少點數。",
+  "sitePage.credits.description": "OpenBot 中每個圖片、影片、數字人、編輯和音訊模型各使用多少點數。",
   "sitePage.credits.heading": "點數能買什麼",
   "sitePage.credits.intro":
     "每次生成都會使用點數。生成失敗不使用點數。影片按每秒使用點數。價格隨解析度變化，部分影片還隨聲音變化。",
@@ -112,7 +112,7 @@ export const messages = {
   "sitePage.credits.all": "全部",
   "sitePage.credits.video.title": "影片",
   "sitePage.credits.image.title": "圖片",
-  "sitePage.credits.avatar.title": "頭像與口型同步",
+  "sitePage.credits.avatar.title": "數字人與口型同步",
   "sitePage.credits.edit.title": "編輯與放大",
   "sitePage.credits.audio.title": "音訊",
   "sitePage.credits.model": "模型",

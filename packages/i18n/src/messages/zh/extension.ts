@@ -37,7 +37,7 @@ export const messages = {
   "extension.home.chats": "对话",
   "extension.home.search": "搜索，或输入 @ 开始话题",
   "extension.home.results": "结果",
-  "extension.home.startThread": "开始话题，对象：",
+  "extension.home.startThread": "选择助手开始话题",
   "extension.home.noMatch": "没有匹配的助手。",
   "extension.home.noAgents": "该服务器还没有助手。",
   "extension.home.serverMenu": "服务器和账号",

@@ -329,7 +329,7 @@ export const messages = {
   "error.backend.mcpAppReconnect":
     "ChatGPT 上的 {name} 要求你重新登入。請在 ChatGPT 上重新連線 {name}，然後再次詢問助手。",
   "error.backend.mcpAppAutoReview":
-    "助手的存取權限為「先詢問」或「完全訪問」時，該 ChatGPT 應用無法執行。該應用需要 Codex 的自動審批審核，OpenBot 暫不支援。你可以在助手設定中把「訪問」改為「僅工作區」，然後再次詢問助手。",
+    "助手的存取權限為「先詢問」或「完全訪問」時，該 ChatGPT 應用無法執行。該應用需要 Codex 的自動審批審核，OpenBot 暫不支援。你可以在助手設定中把「存取權限」改為「僅工作區」，然後再次詢問助手。",
   "error.backend.mcpServerSignInPage":
     "MCP 伺服器 {name} 要求你在網頁上登入。OpenBot 不會為伺服器開啟該頁面，因此拒絕了請求。請在「市場」的「應用」中開啟 {name} 並登入，然後再次詢問助手。",
   "error.backend.mcpServerRequestDeclined": "MCP 伺服器 {name} 提出了 OpenBot 無法顯示的請求，因此 OpenBot 拒絕了它。",

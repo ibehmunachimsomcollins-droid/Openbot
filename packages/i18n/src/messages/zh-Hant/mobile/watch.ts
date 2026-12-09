@@ -14,7 +14,7 @@ export const messages = {
   "mobile.watch.action.listen": "收聽",
   "mobile.watch.action.stop": "停止",
   "mobile.watch.action.send": "傳送",
-  "mobile.watch.action.again": "再來一次",
+  "mobile.watch.action.again": "重來",
   "mobile.watch.action.retry": "重試",
   "mobile.watch.approval.tooLong": "該請求對手錶來說太長。請在 iPhone 上檢視全文後再允許。",
   "mobile.watch.approval.where": "位置：{path}",

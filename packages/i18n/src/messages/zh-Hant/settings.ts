@@ -944,7 +944,7 @@ export const messages = {
     "名稱、標誌、時區、個性、助手預設值、模型選擇、記憶和技能設定，以及每個人的通知級別和置頂項。",
   "settings.transfer.export.settingsDescription":
     "MCP 伺服器、自定義模型供應商、側邊欄分組、自動化任務流程和共享技能。",
-  "settings.transfer.export.historyDescription": "包括對話、側邊討論和頻道訊息，以及對話訊息中的檔案。檔案可能很大。",
+  "settings.transfer.export.historyDescription": "包括對話、側邊討論串和頻道訊息，以及對話訊息中的檔案。檔案可能很大。",
   "settings.transfer.export.chooseAgents": "選擇助手（{selected} / {total}）",
   "settings.transfer.export.hideAgents": "隱藏助手",
   "settings.transfer.export.agentsLabel": "要匯出的助手",
