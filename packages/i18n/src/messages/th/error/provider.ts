@@ -352,6 +352,7 @@ export const messages = {
   "error.provider.antigravityConnectionLost": "Gemini ขาดการเชื่อมต่อกับเอเจนต์และหยุดทำงาน ส่งข้อความเพื่อดำเนินการต่อ",
   "error.provider.grokServiceFailure": "บริการ Grok ไม่ว่างหรือเกิดข้อผิดพลาด ลองอีกครั้งในอีกสักครู่ หรือเลือกโมเดลอื่น",
   "error.provider.grokConnectionFailed": "Grok เชื่อมต่อบริการไม่ได้ ตรวจสอบการเชื่อมต่ออินเทอร์เน็ต แล้วส่งข้อความอีกครั้ง",
+  "error.provider.grokRefused": "โมเดล Grok ปฏิเสธคำขอนี้ เปลี่ยนคำขอ หรือเลือกโมเดลอื่นให้เอเจนต์นี้ แล้วลองอีกครั้ง\n{detail}",
   "error.provider.antigravityRemoteWindowsSignIn":
     "บนโฮสต์ Windows นั้น Gemini จะเปิดหน้า Google บนโฮสต์เอง เชื่อมต่อ Gemini บนคอมพิวเตอร์โฮสต์",
   "error.provider.cursorArchivePath": "ไฟล์บีบอัดของ Cursor มีไฟล์ที่ไม่คาดคิด",
@@ -401,6 +402,8 @@ export const messages = {
     "Hermes ปฏิเสธข้อความนี้ก่อนเริ่มทำงาน ส่งอีกครั้ง หาก Hermes ปฏิเสธทุกข้อความ ให้รีสตาร์ต OpenBot บนคอมพิวเตอร์ที่รันเอเจนต์นี้",
   "error.provider.hermesConnectionLost":
     "Hermes ขาดการเชื่อมต่อระหว่างข้อความนี้ จึงไม่ทราบว่างานเสร็จหรือไม่ ตรวจสอบว่าเอเจนต์ทำอะไรไปแล้วก่อนส่งข้อความอีกครั้ง",
+  "error.provider.hermesModelSwitchFailed":
+    "Hermes เปลี่ยนไปใช้โมเดลนั้นไม่ได้ ตรวจสอบชื่อโมเดลและชื่อผู้ให้บริการในข้อความ หรือเลือกโมเดลสำหรับเอเจนต์นี้ในตัวเลือกโมเดล",
   "error.provider.copilotThinkingRejected":
     "GitHub Copilot ใช้โมเดลนี้ไม่ได้: โมเดลไม่ยอมรับการตั้งค่าการคิด เลือกโมเดลอื่นให้เอเจนต์นี้ แล้วส่งข้อความอีกครั้ง",
   "error.provider.copilotAnswerIncomplete": "โมเดลหยุดก่อนตอบเสร็จ ส่งข้อความอีกครั้ง หรือเลือกโมเดลอื่นให้เอเจนต์นี้",

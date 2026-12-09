@@ -370,6 +370,8 @@ export const messages = {
   "error.provider.grokServiceFailure": "خدمة Grok مشغولة أو بها خطأ. أعد المحاولة بعد بضع دقائق، أو اختر نموذجًا آخر.",
   "error.provider.grokConnectionFailed":
     "لا يستطيع Grok الاتصال بخدمته. تحقق من اتصالك بالإنترنت، ثم أرسل الرسالة مرة أخرى.",
+  "error.provider.grokRefused":
+    "رفض نموذج Grok هذا الطلب. غيّر الطلب، أو اختر نموذجًا آخر لهذا الوكيل، ثم حاول مرة أخرى.\n{detail}",
   "error.provider.antigravityRemoteWindowsSignIn":
     "على مضيف Windows، يفتح Gemini صفحة Google على المضيف نفسه. اربط Gemini على الكمبيوتر المضيف.",
   "error.provider.cursorArchivePath": "يحتوي أرشيف Cursor على ملف غير متوقع.",
@@ -420,6 +422,8 @@ export const messages = {
     "رفض Hermes هذه الرسالة قبل أن تبدأ. أرسلها مرة أخرى. إذا رفض Hermes كل رسالة، فأعد تشغيل OpenBot على الكمبيوتر الذي يشغّل هذا الوكيل.",
   "error.provider.hermesConnectionLost":
     "فقد Hermes اتصاله أثناء هذه الرسالة، لذا لا يعرف ما إذا كان العمل قد اكتمل. تحقق مما فعله الوكيل قبل أن ترسل الرسالة مرة أخرى.",
+  "error.provider.hermesModelSwitchFailed":
+    "تعذّر على Hermes التبديل إلى هذا النموذج. تحقّق من اسم النموذج واسم المزوّد في رسالتك، أو اختر نموذجًا لهذا الوكيل من منتقي النماذج.",
   "error.provider.copilotThinkingRejected":
     "تعذّر على GitHub Copilot استخدام هذا النموذج: لم يقبل النموذج إعداد التفكير. اختر نموذجًا آخر لهذا الوكيل، ثم أرسل رسالتك مرة أخرى.",
   "error.provider.copilotAnswerIncomplete":

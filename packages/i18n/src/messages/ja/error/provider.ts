@@ -409,6 +409,8 @@ export const messages = {
     "Grok のサービスが混み合っているか、エラーが発生しています。数分後にもう一度お試しいただくか、別のモデルを選んでください。",
   "error.provider.grokConnectionFailed":
     "Grok がサービスに接続できません。インターネット接続を確認してから、メッセージをもう一度送信してください。",
+  "error.provider.grokRefused":
+    "Grok のモデルがこのリクエストを拒否しました。リクエストを変更するか、このエージェントに別のモデルを選んでから、もう一度お試しください。\n{detail}",
   "error.provider.antigravityRemoteWindowsSignIn":
     "Windows ホストでは、Gemini は Google のページをホスト上で開きます。ホストのコンピューターで Gemini を接続してください。",
   "error.provider.cursorArchivePath": "Cursor のアーカイブに予期しないファイルがあります。",
@@ -464,6 +466,8 @@ export const messages = {
     "Hermes は開始前にこのメッセージを拒否しました。もう一度送信してください。Hermes がすべてのメッセージを拒否する場合は、このエージェントを実行しているコンピューターで OpenBot を再起動してください。",
   "error.provider.hermesConnectionLost":
     "このメッセージの処理中に Hermes の接続が切れたため、作業が完了したかどうかわかりません。メッセージをもう一度送信する前に、エージェントが行ったことを確認してください。",
+  "error.provider.hermesModelSwitchFailed":
+    "Hermes はそのモデルに切り替えられませんでした。メッセージ内のモデル名とプロバイダー名を確認するか、モデル選択でこのエージェントのモデルを選んでください。",
   "error.provider.copilotThinkingRejected":
     "GitHub Copilot はこのモデルを使用できませんでした。モデルが思考の設定を受け付けませんでした。このエージェントに別のモデルを選択してから、メッセージをもう一度送信してください。",
   "error.provider.copilotAnswerIncomplete":

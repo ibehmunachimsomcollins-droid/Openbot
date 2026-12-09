@@ -426,11 +426,18 @@ export function requestedBackupModels(
       );
     }
     const account = accountId === DEFAULT_PROVIDER_ACCOUNT_ID ? {} : { providerAccountId: accountId };
-    const listed = requestedToolModel(
-      { provider, model, reasoningEffort },
-      modelsOf({ provider, ...account }),
-      statuses,
+    const unchanged = saved?.order.find(
+      (choice) =>
+        sameAgentModelChoice(choice, { provider, model, ...account }) && choice.reasoningEffort === reasoningEffort,
     );
+    let listed: AgentModelOption | null;
+    try {
+      listed = requestedToolModel({ provider, model, reasoningEffort }, modelsOf({ provider, ...account }), statuses);
+    } catch (error) {
+      if (!unchanged || !(error instanceof AgentSettingsRefused)) throw error;
+      add(unchanged);
+      continue;
+    }
     const choice: AgentBackupModelChoice = {
       provider,
       model: listed?.id ?? model,
@@ -527,6 +534,35 @@ function ownProviderFirst(models: AgentModelOption[], provider: AgentProvider): 
     ...models.filter((model) => model.provider === provider),
     ...models.filter((model) => model.provider !== provider),
   ];
+}
+
+export interface AccountModelLists {
+  agentModels(choice: Pick<AgentModelChoice, "provider" | "providerAccountId">): AgentModelOption[];
+  poolModel?(provider: AgentProvider, model: string): AgentModelOption | undefined;
+}
+
+export function requestedAccount(
+  target: Pick<AgentSummary, "provider" | "providerAccountId">,
+  provider: AgentProvider,
+  providerAccountId: string | null | undefined,
+): string | undefined {
+  if (providerAccountId !== undefined) return providerAccountId ?? undefined;
+  return provider === target.provider ? target.providerAccountId : undefined;
+}
+
+export function requestModels(
+  target: Pick<AgentSummary, "provider" | "providerAccountId">,
+  request: Pick<ModelRequest, "provider" | "model"> & { providerAccountId?: string | null | undefined },
+  lists: AccountModelLists,
+): AgentModelOption[] {
+  const provider = request.provider ?? target.provider;
+  const models = lists.agentModels({
+    provider,
+    providerAccountId: requestedAccount(target, provider, request.providerAccountId),
+  });
+  const pooled =
+    !request.providerAccountId && request.model !== undefined ? lists.poolModel?.(provider, request.model) : undefined;
+  return pooled ? [...models, pooled] : models;
 }
 
 export function requestedRuntime(

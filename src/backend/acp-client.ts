@@ -72,7 +72,7 @@ import {
 import type { GeneratedMediaKind } from "./agent/image-generation";
 import type { ImageFitter } from "./agent/image-reader";
 import { acpPlanSteps, acpToolPlanSteps, PLAN_UPDATED_METHOD, type PlanUpdateStep } from "./agent/plan-updates";
-import { elicitationFieldQuestions, elicitationValue } from "./agent/prompts";
+import { acpElicitationQuestions, elicitationValue, isElicitationChoiceAnswer } from "./agent/prompts";
 import {
   isMcpSessionClosingDiagnostic,
   MCP_PROVIDER_FAILURE_TEXT,
@@ -99,6 +99,7 @@ import {
   type AgentProvider,
   type DiagnosticOrigin,
   ProviderSessionBusyError,
+  ProviderStoppedError,
   ProviderTurnActiveError,
 } from "./agent-client";
 import { type AgentCliInfo, cliPathEnvironment, compareReleases, isVersion, olderVersion } from "./cli";
@@ -219,6 +220,7 @@ const MODEL_RETRY_STATUS = {
   unreachable: "status.provider.modelRetryUnreachable",
   outOfMemory: "status.provider.modelRetryOutOfMemory",
   serverError: "status.provider.modelRetryServerError",
+  rateLimited: "status.provider.modelRetryRateLimited",
 } as const satisfies Record<AcpRetryCause, keyof SourceMessages>;
 
 const ENDPOINT_RETRY_STATUS = {
@@ -438,7 +440,7 @@ interface AcpThread {
   backgroundSkipUntil: number;
   promptUnconfirmed: boolean;
   backgroundReplay: Deferred.Deferred<void> | null;
-  workHold: { since: number; changedAt: number } | null;
+  workHold: { since: number; changedAt: number; commands: Map<string, number> } | null;
   wakesAfterCommands: boolean;
   showsCommandWait: boolean;
   leftOutMcpServers: Map<McpServer, string>;
@@ -956,6 +958,10 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     return this.#transport.running;
   }
 
+  #notRunning(): ProviderStoppedError {
+    return new ProviderStoppedError(this.#label, "ACP client is not running.");
+  }
+
   start(): void {
     if (this.running) return;
     this.#scope = Scope.makeUnsafe();
@@ -1264,7 +1270,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     _model: string,
     prompt: string,
   ): Effect.fn.Return<string | null, ProviderClientOperationError> {
-    if (!this.running) return yield* providerFailure(new Error("ACP client is not running."));
+    if (!this.running) return yield* providerFailure(this.#notRunning());
     yield* this.#ensureInitializedEffect();
     if (!this.#signedIn) return null;
     const answer = yield* this.#privatePromptLock.withPermit(
@@ -1383,7 +1389,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     decoder: ResponseDecoder<T>,
     timeoutMs?: number,
   ): Effect.fn.Return<T, ProviderClientOperationError> {
-    if (!this.running) return yield* providerFailure(new Error("ACP client is not running."));
+    if (!this.running) return yield* providerFailure(this.#notRunning());
     switch (method) {
       case "initialize":
         yield* this.#ensureInitializedEffect(timeoutMs);
@@ -1703,6 +1709,14 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
         });
         return yield* providerFailure(new ProviderSignInError({ message: unusable }));
       }
+      const unreachable = error instanceof RequestError ? this.#flavor.startUnreachable?.(error) : null;
+      if (unreachable) {
+        logger.warn("An ACP agent could not reach its service.", {
+          provider: this.provider,
+          message: this.#redact(failureText(error)),
+        });
+        return yield* providerFailure(new Error(unreachable, { cause: error }));
+      }
       return yield* providerFailure(this.#withFailureDetail(error));
     }
   });
@@ -1750,7 +1764,9 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
   ): Effect.fn.Return<AcpConnection, ProviderClientOperationError> {
     const transport: AcpConnection = this.#newTransport(() => {
       const thread = owner();
-      if (thread?.transport === transport) thread.needsResume = true;
+      if (thread?.transport !== transport) return;
+      thread.needsResume = true;
+      thread.workHold?.commands.clear();
     });
     this.#openingSessionProcesses.add(transport);
     const startTimeout = this.#startTimeout(
@@ -1758,7 +1774,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     );
     yield* Effect.gen({ self: this }, function* () {
       yield* providerSync(() => {
-        if (!this.running) throw new Error("ACP client is not running.");
+        if (!this.running) throw this.#notRunning();
         transport.start();
       });
       const connection = yield* providerSync(() => transport.requireConnection());
@@ -2279,7 +2295,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
                 ),
               ),
             );
-            if (sessionTransport && !this.running) throw new Error("ACP client is not running.");
+            if (sessionTransport && !this.running) throw this.#notRunning();
             this.#threads.add(thread);
             retained = true;
             const early = this.#unclaimedMcpFailures.filter((failure) => failure.sessionId === id);
@@ -2988,7 +3004,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
         sent = yield* send();
       if (
         Result.isFailure(sent) &&
-        this.#flavor.staleSession?.(sent.failure.cause) &&
+        this.#flavor.staleSession?.(sent.failure.cause, thread.id) &&
         this.#closesSessions &&
         this.#supportsSessionResume &&
         thread.activeTurn === turn &&
@@ -3039,6 +3055,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
         }
         const running: string = response.stopReason === "end_turn" && !staleWake ? this.#backgroundCommands(turn) : "";
         if (!running || thread.wakesAfterCommands) break;
+        if (turn.textToolCallAt === null) this.#completeMessage(thread, turn, "final_answer");
         turn.ownReply = "none";
         turn.awaitingCommands = true;
         const wake = yield* this.#awaitSessionChange(thread, turn);
@@ -3420,7 +3437,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
         attempt === 1
           ? yield* Effect.result(
               this.#resumeWithTurnSettings(thread, thread.restore, params).pipe(
-                this.#backgroundTimeout("session/resume"),
+                this.#backgroundTimeout("session/resume", Math.max(this.#requestTimeoutMs, limit)),
               ),
             )
           : Result.fail(providerFailure(new Error("The prompt got no update after it was sent again.")));
@@ -3478,7 +3495,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     params: unknown,
     send: () => Effect.Effect<Result.Result<PromptResponse, ProviderClientOperationError>>,
   ): Effect.fn.Return<Result.Result<PromptResponse, ProviderClientOperationError>> {
-    logger.warn("An ACP agent refused a prompt because its session changed on disk. OpenBot opens it again.", {
+    logger.warn("An ACP agent refused a prompt for a stale session. OpenBot opens it again.", {
       provider: this.provider,
     });
     yield* providerCall(() => this.#sessionConnection(thread).closeSession({ sessionId: thread.id })).pipe(
@@ -3492,10 +3509,10 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       return Result.succeed({ stopReason: "cancelled" } satisfies PromptResponse);
     if (Result.isSuccess(reopened)) {
       const sent = yield* send();
-      if (Result.isSuccess(sent) || !this.#flavor.staleSession?.(sent.failure.cause)) return sent;
+      if (Result.isSuccess(sent) || !this.#flavor.staleSession?.(sent.failure.cause, thread.id)) return sent;
     } else {
       thread.needsResume = true;
-      logger.warn("OpenBot could not open again a session that changed on disk.", {
+      logger.warn("OpenBot could not open again a stale session.", {
         provider: this.provider,
         reason: this.#redact(failureText(reopened.failure.cause)),
       });
@@ -3724,6 +3741,8 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     const thread = this.#threads.get(notification.sessionId);
     if (!thread) return;
     const update = notification.update;
+    if (update.sessionUpdate === "tool_call_update" && (update.status === "completed" || update.status === "failed"))
+      thread.workHold?.commands.delete(update.toolCallId);
     const active = thread.activeTurn;
     if (active && this.#confirmsPrompt(thread, update)) active.promptConfirmed = true;
     if (active && !this.#flavor.modelRetryUpdate?.(update)) {
@@ -4565,6 +4584,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     const transport = thread?.transport ?? this.#transport;
     if (!this.#flavor.promptOpenForBackgroundTasks || this.#probing || !transport.running) return false;
     this.#probing = true;
+    const probedAt = Date.now();
     const hung = yield* Effect.gen({ self: this }, function* () {
       const connection = yield* providerSync(() => transport.requireConnection());
       yield* providerCall(() => connection.listSessions({ cwd: this.options.discoveryCwd?.() ?? process.cwd() })).pipe(
@@ -4580,7 +4600,14 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       ),
     );
     if (!hung || !transport.running) return false;
-    this.emit("diagnostic", `${this.#label} did not answer session/list in time.`);
+    if (transport.lastStdoutAt >= probedAt) {
+      this.emit(
+        "diagnostic",
+        `${this.#label} did not answer session/list in ${Date.now() - probedAt} ms but still sends ACP messages; keeping its process.`,
+      );
+      return false;
+    }
+    this.emit("diagnostic", `${this.#label} did not answer session/list in ${Date.now() - probedAt} ms.`);
     if (thread && transport !== this.#transport) {
       const turn = thread.activeTurn;
       const message = sourceText("error.provider.acpUnresponsive", { provider: this.#label });
@@ -4794,11 +4821,11 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     return true;
   });
 
-  #backgroundTimeout(method: string) {
+  #backgroundTimeout(method: string, duration = this.#requestTimeoutMs) {
     return <A>(request: Effect.Effect<A, ProviderClientOperationError>) =>
       request.pipe(
         Effect.timeoutOrElse({
-          duration: this.#requestTimeoutMs,
+          duration,
           orElse: () => Effect.fail(providerFailure(new TimeoutError(`${this.#label} request timed out: ${method}`))),
         }),
       );
@@ -5018,6 +5045,8 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       status === "completed" &&
       !turn.stopped &&
       [...turn.toolItems.values()].some((item) => item.status === "in_progress");
+    const heldCommands = workRuns ? this.#backgroundCommands(turn).split("\n").filter(Boolean) : [];
+    if (turn.stopped) thread.workHold?.commands.clear();
     const commands = thread.wakesAfterCommands && status === "completed" ? this.#backgroundCommands(turn) : "";
     const commandWake = commands !== "" && !(turn.wake && commands === this.#selfWakes.get(thread)?.commands);
     const earlierCommands = (this.#selfWakes.get(thread)?.commands ?? "").split("\n").filter(Boolean);
@@ -5055,7 +5084,10 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       const endpoint = this.options.customEndpoint?.(thread.currentModelId) ?? null;
       const verification =
         turn.accountVerification || this.#flavor.sdkHarness?.accountVerification?.test(detail) === true;
-      if (verification) turn.failureCause ??= "authentication";
+      if (verification) {
+        turn.accountLink ??= this.#flavor.sdkHarness?.accountLink?.(detail, this.options.argv, thread.id) ?? null;
+        turn.failureCause ??= "authentication";
+      }
       const message =
         this.options.savedKeyLimitMessage?.(detail, error) ??
         this.#flavor.turnFailure?.(
@@ -5126,20 +5158,24 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     const keptWakes = Math.max(0, (kept?.left ?? 0) - endedCommandWake);
     const left = status === "completed" && !turn.stopped ? keptWakes + selfWakes : 0;
     if (left > 0) {
-      const until = selfWakes > 0 ? Date.now() + ACP_BACKGROUND_WATCH_MS : (kept?.until ?? 0);
-      const wake = { left, until, commands: commandWake ? commands : kept ? stillRunning : "" };
+      const wakeCommands = commandWake ? commands : kept ? stillRunning : "";
+      const wakeWindowMs = wakeCommands ? ACP_WORK_HOLD_MAX_MS : ACP_BACKGROUND_WATCH_MS;
+      const until = selfWakes > 0 ? Date.now() + wakeWindowMs : (kept?.until ?? 0);
+      const wake = { left, until, commands: wakeCommands };
       this.#selfWakes.set(thread, wake);
       this.#showCommandWait(thread, wake.commands !== "");
       Effect.runFork(this.#watchSelfWake(thread, wake).pipe(Effect.forkIn(this.#scope)));
     } else this.#selfWakes.delete(thread);
-    if (workRuns || selfWakes > 0) this.#holdForWork(thread);
+    if (workRuns || selfWakes > 0) this.#holdForWork(thread, heldCommands);
     yield* this.#threads.markIdle(thread);
   }, Effect.uninterruptible);
 
-  #holdForWork(thread: AcpThread): void {
+  #holdForWork(thread: AcpThread, commands: readonly string[]): void {
     const watching = thread.workHold !== null;
     const now = Date.now();
-    thread.workHold = { since: now, changedAt: now };
+    const running = new Map(thread.workHold?.commands);
+    for (const id of commands) if (!running.has(id)) running.set(id, now);
+    thread.workHold = { since: now, changedAt: now, commands: running };
     if (!watching) Effect.runFork(this.#watchHeldWork(thread).pipe(Effect.forkIn(this.#scope)));
   }
 
@@ -5161,12 +5197,18 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
         }
       }
       const now = Date.now();
-      if (now - hold.changedAt < ACP_BACKGROUND_WATCH_MS && now - hold.since < ACP_WORK_HOLD_MAX_MS) continue;
+      const working = now - hold.changedAt < ACP_BACKGROUND_WATCH_MS || this.#commandRuns(hold, now);
+      if (working && now - hold.since < ACP_WORK_HOLD_MAX_MS) continue;
       thread.workHold = null;
       if (!thread.activeTurn) yield* this.#threads.markIdle(thread);
       return;
     }
   });
+
+  #commandRuns(hold: NonNullable<AcpThread["workHold"]>, now: number): boolean {
+    for (const startedAt of hold.commands.values()) if (now - startedAt < ACP_WORK_HOLD_MAX_MS) return true;
+    return false;
+  }
 
   #selfWakesStarted(turn: AcpTurn): number {
     const tools = this.#flavor.selfWakeTools;
@@ -5517,11 +5559,9 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     params: CreateElicitationRequest,
   ): Effect.fn.Return<CreateElicitationResponse, ProviderClientOperationError> {
     const properties = getRecord(getRecord(params, "requestedSchema"), "properties") ?? {};
-    const fields = elicitationFieldQuestions(params, "ACP");
-    const choices = new Set(fields.filter(({ options }) => options?.length).map(({ id }) => id));
-    const required = new Set(getArray(getRecord(params, "requestedSchema"), "required").filter(isString));
-    const questions = fields.filter(
-      ({ id }) => required.has(id) || !(id.endsWith("_custom") && choices.has(id.slice(0, -"_custom".length))),
+    const { questions, typedTextFields } = acpElicitationQuestions(
+      params,
+      this.#flavor.elicitationQuestionInTitle === true,
     );
     if (questions.length === 0) {
       questions.push({
@@ -5539,7 +5579,16 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     for (const [id, answerValue] of Object.entries(answers)) {
       const answer = isRecord(answerValue) ? getArray(answerValue, "answers").filter(isString) : [];
       if (answer.length === 0) continue;
-      content[id] = elicitationValue(isRecord(properties[id]) ? properties[id] : undefined, answer);
+      const property = isRecord(properties[id]) ? properties[id] : undefined;
+      const typedTextField = property ? typedTextFields.get(id) : undefined;
+      if (!property || !typedTextField) {
+        content[id] = elicitationValue(property, answer);
+        continue;
+      }
+      const picked = answer.filter((text) => isElicitationChoiceAnswer(property, text));
+      const typed = answer.filter((text) => !isElicitationChoiceAnswer(property, text));
+      if (picked.length > 0) content[id] = elicitationValue(property, picked);
+      if (typed.length > 0) content[typedTextField] = typed.join("\n");
     }
     return yield* providerCall(() =>
       Object.keys(content).length > 0 ? { action: "accept", content } : { action: "decline" },
