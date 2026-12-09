@@ -109,6 +109,9 @@ export const messages = {
   "error.team.threadMessageSearchUnsupported": "当前连接不支持搜索支线对话。",
   "error.team.sideQuestionUnsupported": "当前连接不支持旁问。",
   "error.team.liveVoiceUnsupported": "该服务器不支持 Codex 实时语音，请更新运行它的电脑上的 OpenBot。",
+  "error.team.voiceTranscriptionUnsupported": "该服务器不支持听写。请在运行它的电脑上更新 OpenBot。",
+  "error.team.clientBrowserUnsupported": "该服务器不支持共享 Chrome 标签页。请在运行它的电脑上更新 OpenBot。",
+  "error.team.clientBrowserCommandUnknown": "助手不再等待这个 Chrome 操作。",
   "error.team.routineFlowsUnsupported": "该服务器不支持自动化任务流程，请更新运行它的电脑上的 OpenBot。",
   "error.team.routineCanvasTooLarge":
     "该自动化任务画布过大，无法发送到这台设备。请在运行服务器的电脑上精简自动化任务指令。",

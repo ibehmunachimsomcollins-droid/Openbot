@@ -515,6 +515,7 @@ export const messages = {
   "error.provider.customAgentCheckFailed": "該助手未以 ACP 助手的方式響應。",
   "error.provider.customAgentRemoveBusy": "請等待目前對話與佇列結束，再移除該自定義助手。",
   "error.provider.customAgentNone": "尚未儲存任何自定義助手。",
+  "error.provider.customAgentsUnavailable": "該伺服器無法更改其自定義助手。請更新其上的 OpenBot。",
   "error.provider.customAgentMissing": "該自定義助手目前未儲存。請改用其他模型。",
   "error.provider.customAgentSignIn": "請用該助手自帶的命令登入後重試。",
   "error.provider.customAgentsReadOnly":

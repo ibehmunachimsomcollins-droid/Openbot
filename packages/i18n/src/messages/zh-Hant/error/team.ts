@@ -110,6 +110,9 @@ export const messages = {
   "error.team.threadMessageSearchUnsupported": "目前連線不支援搜尋支線對話。",
   "error.team.sideQuestionUnsupported": "目前連線不支援旁問。",
   "error.team.liveVoiceUnsupported": "該伺服器不支援 Codex 即時語音，請更新執行它的電腦上的 OpenBot。",
+  "error.team.voiceTranscriptionUnsupported": "該伺服器不支援聽寫。請在執行它的電腦上更新 OpenBot。",
+  "error.team.clientBrowserUnsupported": "該伺服器不支援共享 Chrome 分頁。請在執行它的電腦上更新 OpenBot。",
+  "error.team.clientBrowserCommandUnknown": "助手不再等待這個 Chrome 操作。",
   "error.team.routineFlowsUnsupported": "該伺服器不支援自動化任務流程，請更新執行它的電腦上的 OpenBot。",
   "error.team.routineCanvasTooLarge":
     "該自動化任務畫布過大，無法傳送到這台裝置。請在執行伺服器的電腦上精簡自動化任務指令。",
