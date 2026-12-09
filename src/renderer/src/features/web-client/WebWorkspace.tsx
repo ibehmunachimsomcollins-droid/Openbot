@@ -1783,6 +1783,13 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
     await departHost(hostId, removeOwned);
     serverSettings.setOpen(false);
   }
+  function deleteFromSettings(hostId: string): (() => void) | undefined {
+    if (!hostedServers.loaded() || !hostedServers.isHosted(hostId)) return undefined;
+    return () => {
+      serverSettings.setOpen(false);
+      deleteHostedServer(hostId);
+    };
+  }
   function removeFromSettings(hostId: string): (() => Promise<void>) | undefined {
     if (!workspace.runtime.removeOwnedHost || !hostedServers.loaded() || hostedServers.isHosted(hostId))
       return undefined;
@@ -4188,6 +4195,7 @@ function WebWorkspaceFrame(props: WebWorkspaceProps) {
                         onRevokeInvite={serverSettings.revokeInvite}
                         onLeaveServer={() => leaveFromSettings(target().id, false)}
                         onRemoveServer={removeFromSettings(target().id)}
+                        onDeleteServer={deleteFromSettings(target().id)}
                         onOpenScreenRecordingSettings={unavailable}
                         onRecheckScreenRecording={unavailable}
                         storage={{
