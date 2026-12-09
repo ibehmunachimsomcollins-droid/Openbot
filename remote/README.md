@@ -428,7 +428,7 @@ Signal gives one port for all its relays, so set 443 only when the machine of ea
 
    ```nginx
    listen 127.0.0.1:8444 ssl proxy_protocol;
-   set_real_ip_from 127.0.0.1;
+   set_real_ip_from 127.0.0.0/8;
    real_ip_header proxy_protocol;
    ```
 
@@ -467,6 +467,40 @@ uses two nginx connections, and a TURN one uses three, so check `worker_connecti
 requirements"). The stream keeps an idle connection for 1 day, because a Signal WebSocket can stay open
 that long (`proxy_read_timeout 1d` in the HTTPS server). coturn closes a TURN connection when its
 allocation ends.
+
+All HTTPS connections of the machine go through the hop from the stream to `127.0.0.1:8444`, and each
+Signal WebSocket keeps one of its source ports for its full life. From one source address, the hop
+has only the ports of `ip_local_port_range` (about 28,000 by default). At the weekday peak the entry
+home holds almost as many sockets. When no port is free, the stream closes a new TLS connection right
+after the client sends its first message (see issue #26238). Thus the stream spreads the hop over the
+source addresses `127.0.0.2` to `127.0.0.5` (`split_clients` and `proxy_bind`), as the hop to Signal
+does. The HTTPS servers must trust these addresses for the PROXY protocol
+(`set_real_ip_from 127.0.0.0/8`). If they do not, `$remote_addr` becomes a loopback address, and all
+webhook senders share one `limit_req` bucket.
+
+To add the spread to a machine that already has the stream:
+
+1. Measure the hop at the peak, and keep the numbers for the change record:
+   `ss -tanH '( dport = :8444 )' | wc -l`, `sysctl net.ipv4.ip_local_port_range`, and
+   `grep -cE 'worker_connections are not enough|Cannot assign requested address' /var/log/nginx/error.log`.
+   If `worker_connections are not enough` shows, also raise `worker_connections` (see step 1 of the
+   list above).
+2. Back up `/etc/nginx`. In each HTTPS server on `127.0.0.1:8444` (the main servers and
+   `/etc/nginx/conf.d/openbot-remote.workers.conf`), change `set_real_ip_from 127.0.0.1;` to
+   `set_real_ip_from 127.0.0.0/8;`. Run `nginx -t`, reload, and check the reload as step 3 of the list
+   above says. This change alone has no effect on traffic.
+3. Make sure that no HTTPS server still trusts only `127.0.0.1`. `grep -rn 'set_real_ip_from 127.0.0.1;'
+   /etc/nginx` must show nothing. In `nginx -T`, each server with `listen 127.0.0.1:8444` must have
+   `set_real_ip_from 127.0.0.0/8;`. Do not continue until both are true.
+4. Copy the new `nginx/openbot-remote-stream.conf` to `/etc/nginx/`. Run `nginx -t`, reload, and check
+   the reload again.
+5. Check that the access log of each HTTPS server still shows client addresses. Check that
+   `ss -tanH '( dport = :8444 )' | awk '{print $4}' | cut -d: -f1 | sort | uniq -c` shows the four
+   source addresses, and that a signed webhook gets its normal answer. Then run the TURN probe of step
+   4 of the list above.
+
+To roll back, copy the old `openbot-remote-stream.conf` back and reload. Keep `127.0.0.0/8` in the
+HTTPS servers: only processes on the machine can connect from these addresses.
 
 coturn reads only the binary PROXY protocol, which nginx cannot send. So a second stream server removes
 the PROXY header and connects to coturn on the address that the client connected to
