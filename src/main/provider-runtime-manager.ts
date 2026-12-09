@@ -127,6 +127,7 @@ interface ProviderRuntimeManagerEvents {
 
 export interface ProviderRuntimeManagerOptions {
   isProviderOn?: (provider: AgentProviderId) => boolean;
+  isProviderUsed?: (provider: ManagedProviderId) => boolean;
   root: string;
   downloadRoot?: string;
   platform?: NodeJS.Platform;
@@ -154,6 +155,7 @@ export function providerRuntimeRoot(input: { appData: string; userDataOverride: 
 
 export class ProviderRuntimeManager extends EventEmitter<ProviderRuntimeManagerEvents> {
   readonly #isProviderOn: (provider: AgentProviderId) => boolean;
+  readonly #isProviderUsed: (provider: ManagedProviderId) => boolean;
   readonly #root: string;
   readonly #downloads: string;
   readonly #target: RuntimeTarget | null;
@@ -200,6 +202,7 @@ export class ProviderRuntimeManager extends EventEmitter<ProviderRuntimeManagerE
   constructor(options: ProviderRuntimeManagerOptions) {
     super();
     this.#isProviderOn = options.isProviderOn ?? (() => true);
+    this.#isProviderUsed = options.isProviderUsed ?? (() => true);
     this.#root = options.root;
     this.#downloads = options.downloadRoot ?? join(options.root, ".downloads");
     this.#updateRuntime = options.updateRuntime ?? ((_runtime, install) => install().pipe(Effect.asVoid));
@@ -268,7 +271,13 @@ export class ProviderRuntimeManager extends EventEmitter<ProviderRuntimeManagerE
           missingCopy || (installed !== null && installed !== undefined && olderVersion(installed, version));
         const automatic = this.#updatesAutomatically(provider, this.#target);
         providers[provider].availableVersion =
-          offer && !configuredCliPath(provider) && !automatic && this.#isProviderOn(provider) ? version : null;
+          offer &&
+          !configuredCliPath(provider) &&
+          !automatic &&
+          this.#isProviderOn(provider) &&
+          this.#isProviderUsed(provider)
+            ? version
+            : null;
       }
     }
     const hermes = this.#hermesInstaller?.status();
@@ -415,6 +424,9 @@ export class ProviderRuntimeManager extends EventEmitter<ProviderRuntimeManagerE
   readonly #runsHere = (provider: ManagedProviderId): boolean =>
     this.#isProviderOn(provider) || (provider === "pi" && this.#keyProviderOn());
 
+  readonly #runsUnattended = (provider: ManagedProviderId): boolean =>
+    this.#runsHere(provider) && this.#isProviderUsed(provider);
+
   #removalRetentionMs(): number {
     return this.#lastCheckAt !== null && Date.now() - this.#lastCheckAt < this.#checkIntervalMs
       ? this.#checkRetentionMs
@@ -458,19 +470,7 @@ export class ProviderRuntimeManager extends EventEmitter<ProviderRuntimeManagerE
         (provider) => this.#removeBlockedCopiesEffect(provider, target),
         { discard: true },
       );
-      const repairs = PROVIDERS.filter(
-        (provider) =>
-          this.#rejected.has(provider) &&
-          this.#statuses[provider].phase === "not-downloaded" &&
-          this.#cliInUse(provider) &&
-          !configuredCliPath(provider),
-      );
-      this.#rejected.clear();
-      yield* Effect.forEach(
-        this.#stopping ? [] : repairs,
-        (provider) => Effect.ignore(this.#startDownload(provider, target)),
-        { discard: true },
-      );
+      yield* this.#repairRejectedEffect(target);
       this.#revision += 1;
       this.emit("status", this.getStatus());
       const now = Date.now();
@@ -483,6 +483,27 @@ export class ProviderRuntimeManager extends EventEmitter<ProviderRuntimeManagerE
         return yield* new ProviderRuntimeFailure({
           cause: new Error(sourceText("error.provider.releaseSourcesUnreachable")),
         });
+    });
+  }
+
+  #repairRejectedEffect(target: RuntimeTarget): Effect.Effect<void> {
+    return Effect.suspend(() => {
+      const repairs = PROVIDERS.filter(
+        (provider) =>
+          this.#rejected.has(provider) &&
+          this.#statuses[provider].phase === "not-downloaded" &&
+          this.#cliInUse(provider) &&
+          this.#isProviderUsed(provider) &&
+          !configuredCliPath(provider),
+      );
+      for (const runtime of this.#rejected) {
+        if (isManagedToolRuntime(runtime) || this.#isProviderUsed(runtime)) this.#rejected.delete(runtime);
+      }
+      return Effect.forEach(
+        this.#stopping ? [] : repairs,
+        (provider) => Effect.ignore(this.#startDownload(provider, target)),
+        { discard: true },
+      );
     });
   }
 
@@ -505,7 +526,8 @@ export class ProviderRuntimeManager extends EventEmitter<ProviderRuntimeManagerE
       (olderVersion(version, offered) || (version !== offered && this.#isBlocked(provider, version))) &&
       !this.#systemVersions.has(provider) &&
       !configuredCliPath(provider) &&
-      this.#isProviderOn(provider)
+      this.#isProviderOn(provider) &&
+      (this.#isProviderUsed(provider) || this.#isBlocked(provider, version))
     );
   }
 
@@ -570,20 +592,26 @@ export class ProviderRuntimeManager extends EventEmitter<ProviderRuntimeManagerE
       for (const provider of PROVIDERS) {
         const executable = this.executablePath(provider);
         if (!executable || !this.#cliInUse(provider) || this.#tasks.has(provider)) continue;
-        if (yield* pathExists(executable)) {
-          yield* this.#stampInUseEffect(provider, dirname(dirname(executable))).pipe(Effect.ignore);
-        } else if (this.#statuses[provider].phase === "ready") {
-          yield* this.#inspectEffect(provider).pipe(Effect.ignore);
+        const exists = yield* pathExists(executable);
+        if (exists) yield* this.#stampInUseEffect(provider, dirname(dirname(executable))).pipe(Effect.ignore);
+        if (this.#statuses[provider].phase === "ready" && (!exists || this.#isProviderUsed(provider))) {
+          yield* this.#inspectEffect(provider, exists).pipe(Effect.ignore);
         }
       }
       const target = this.#target;
       const check = this.#check;
       if (target && check) {
         yield* Effect.forkIn(
-          this.#awaitReleaseCheck(check).pipe(Effect.andThen(this.#startAutomaticUpdates(target))),
+          this.#awaitReleaseCheck(check).pipe(
+            Effect.andThen(this.#startAutomaticUpdates(target)),
+            Effect.andThen(this.#repairRejectedEffect(target)),
+          ),
           this.#scope,
         );
-      } else if (target) yield* this.#startAutomaticUpdates(target);
+      } else if (target) {
+        yield* this.#startAutomaticUpdates(target);
+        if (this.#lastCheckAt !== null) yield* this.#repairRejectedEffect(target);
+      }
       this.#revision += 1;
       this.emit("status", this.getStatus());
     });
@@ -903,23 +931,23 @@ export class ProviderRuntimeManager extends EventEmitter<ProviderRuntimeManagerE
 
   #inspectEffect(
     runtime: ManagedRuntimeId,
-    atStart = false,
+    recordRejected = false,
   ): Effect.Effect<ProviderRuntimeStatus, ProviderRuntimeFailure> {
     return Effect.gen({ self: this }, function* (): Effect.fn.Return<ProviderRuntimeStatus, ProviderRuntimeFailure> {
-      this.#statuses[runtime] = yield* this.#installedStatusEffect(runtime, atStart);
+      this.#statuses[runtime] = yield* this.#installedStatusEffect(runtime, recordRejected);
       return this.#statuses[runtime];
     });
   }
 
   #installedStatusEffect(
     runtime: ManagedRuntimeId,
-    atStart = false,
+    recordRejected = false,
   ): Effect.Effect<ProviderRuntimeStatus, ProviderRuntimeFailure> {
     return Effect.gen({ self: this }, function* (): Effect.fn.Return<ProviderRuntimeStatus, ProviderRuntimeFailure> {
       if (!this.#target) return this.#statuses[runtime];
       const pinned = runtimeSpec(runtime, this.#target, this.#lock);
       const { installed, rejected } = yield* this.#newestInstalledEffect(pinned);
-      if (atStart && !installed && rejected) this.#rejected.add(runtime);
+      if (recordRejected && !installed && rejected) this.#rejected.add(runtime);
       return installed
         ? readyStatus(installed)
         : { ...emptyStatus(), version: yield* this.#previousVersionEffect(pinned) };
@@ -947,7 +975,7 @@ export class ProviderRuntimeManager extends EventEmitter<ProviderRuntimeManagerE
           installRoot,
           spec,
           this.#lock,
-          this.#runsHere,
+          this.#runsUnattended,
           this.#launchProcess,
         ).pipe(
           Effect.as(null),
