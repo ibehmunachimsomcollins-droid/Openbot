@@ -100,6 +100,10 @@ export class McpOAuthProxy {
     return false;
   }
 
+  awaitsNewSession(route: string, agentKey: string): boolean {
+    return this.#failedStarts.has(`${route}/${agentKey}`);
+  }
+
   reportedFailedStart(route: string): void {
     for (const path of this.#failedStarts.keys()) if (onRoute(path, route)) this.#failedStarts.set(path, true);
   }
