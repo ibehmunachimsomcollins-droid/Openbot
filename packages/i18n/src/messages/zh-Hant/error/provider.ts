@@ -587,6 +587,7 @@ export const messages = {
   "error.provider.museHistoryRequired": "Muse 必須保留會話歷史。",
   "error.provider.museRequestUnsupported": "不支援的 Muse 伺服器請求。",
   "error.provider.museConnectionFailed": "Muse 連線失敗。請恢復該對話以找回已儲存的歷史。",
+  "error.provider.museChatStopped": "Muse 在這次回覆中停止了。請重新發送你的訊息。",
   "error.provider.museUnknownSession": "未知的 Muse 會話。",
   "error.provider.museInvalidToolResult": "OpenBot 工具返回的結果無效。",
   "error.provider.museMcpRequired": "Muse 必須支援會話級 MCP 伺服器。",
