@@ -2704,6 +2704,11 @@ export function createConversationViewScope(props: ConversationProps) {
   async function openExternalMessageUrl(url: string, options: { ownBrowser?: boolean } = {}) {
     const target = currentTarget();
     const runtime = conversationRuntime(props);
+    let browserShown = false;
+    const showBrowser = () => {
+      browserShown = true;
+      setActiveRightPanel("browser");
+    };
     try {
       if (
         !options.ownBrowser &&
@@ -2711,9 +2716,9 @@ export function createConversationViewScope(props: ConversationProps) {
         props.server?.kind !== "remote" &&
         props.browserEnabled !== false &&
         builtInBrowserPage(url) &&
-        (await openBrowserAddress(url, true))
+        (await openBrowserAddress(url, true, showBrowser))
       ) {
-        setActiveRightPanel("browser");
+        if (!browserShown) showBrowser();
         return;
       }
       if (target && runtime.agent.openMessageLink) {
