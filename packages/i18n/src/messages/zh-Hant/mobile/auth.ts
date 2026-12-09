@@ -40,6 +40,7 @@ export const messages = {
   "mobile.auth.email.description": "請輸入你的電子郵件地址，我們會發送一個一次性驗證碼。",
   "mobile.auth.email.label": "電子郵件",
   "mobile.auth.email.placeholder": "you@example.com",
+  "mobile.auth.email.inviteCode": "邀請連結或邀請碼（可選）",
   "mobile.auth.email.send": "傳送驗證碼",
   "mobile.auth.email.sending": "正在傳送驗證碼…",
   "mobile.auth.email.tryAgainIn": "{time}後可重試",
@@ -62,6 +63,7 @@ export const messages = {
   "mobile.auth.email.companyWaiting": "正在等待公司登入…",
   "mobile.auth.email.developmentCode": "開發驗證碼：{code}",
   "mobile.auth.email.error.invalidEmail": "請輸入有效的電子郵件地址。",
+  "mobile.auth.email.error.inviteCode": "請輸入邀請連結或 8 位邀請碼。",
   "mobile.auth.email.error.wait": "請稍後再請求新的驗證碼。",
   "mobile.auth.email.error.deliveryUnconfirmed":
     "OpenBot 無法確認驗證碼是否已傳送。請先檢查傳送狀態，再發送新的驗證碼。",
