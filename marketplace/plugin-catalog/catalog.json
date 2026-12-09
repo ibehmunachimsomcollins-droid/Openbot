@@ -243,6 +243,7 @@
     "tableau",
     "tavily",
     "tessie",
+    "the-seo-agent",
     "tinyfish",
     "tradingview",
     "transcriptapi",
@@ -270,5 +271,10 @@
     "zapier",
     "zoominfo"
   ],
-  "featured": ["aave", "canva", "notion", "figma"]
+  "featured": [
+    "aave",
+    "canva",
+    "notion",
+    "figma"
+  ]
 }

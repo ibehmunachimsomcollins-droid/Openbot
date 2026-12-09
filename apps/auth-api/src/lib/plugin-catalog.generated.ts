@@ -17,7 +17,7 @@ export interface PluginCatalogIndex {
 export const PLUGIN_CATALOG_INDEX: PluginCatalogIndex = {
   schemaVersion: 1,
   catalogVersion: "v1",
-  catalogSha256: "e98a1bd4c96a42e49a272251b70f8df9138e22a3f95539a842f0a8495deeb1c1",
+  catalogSha256: "f183f53253b36249de8ee8374d8afcd911978b376c2aead55fd88048602f7f27",
   updatedAt: "2026-11-10T00:00:00.000Z",
   plugins: [
     {
@@ -1459,6 +1459,12 @@ export const PLUGIN_CATALOG_INDEX: PluginCatalogIndex = {
       version: "1.1.0",
       featured: false,
       detailSha256: "a91a28e7f52f0283d427f6891850a694a3a24881b2a25e430f778756ac30c0ab",
+    },
+    {
+      slug: "the-seo-agent",
+      version: "1.0.0",
+      featured: false,
+      detailSha256: "ec64ff38e8223bbf5e919c71a97e467bcae553bd2e3957d53798968b85dd9963",
     },
     {
       slug: "tinyfish",
@@ -10366,6 +10372,52 @@ export const PLUGIN_CATALOG_DETAILS: Record<string, PluginCatalogDetail> = {
     websiteUrl: "https://www.tessie.com",
     privacyPolicyUrl: "https://www.tessie.com/privacy",
     termsUrl: "https://www.tessie.com/terms",
+    skills: [],
+  },
+  "the-seo-agent": {
+    slug: "the-seo-agent",
+    name: "The SEO Agent",
+    tagline: "SEO audits, Search Console, and publishing",
+    description:
+      "The SEO Agent lets agents inspect live Google Search Console rankings and quick wins, run technical site audits, check measured keyword volume and AI visibility, draft brand-aligned articles with verified internal links, and publish to your connected CMS after confirmation. Sign in to your SEO Agent account through the browser.",
+    category: "research",
+    creatorName: "The SEO Agent",
+    iconUrl:
+      "https://pub-7b7e113230d048bdbf14e823d5e6437b.r2.dev/connector-store-assets/b3357fe0-1d05-42f8-8203-0c00bf1d7129.png",
+    version: "1.0.0",
+    prompts: [
+      {
+        id: "prompt-quick-wins",
+        text: "Check my SEO workspace status, site audit score, and biggest page-2 quick wins in Google Search Console.",
+      },
+      {
+        id: "prompt-keywords",
+        text: "Check monthly search volume and difficulty for 'seo mcp server' and 'ai overview optimization', and see which ones are missing from my content plan.",
+      },
+      {
+        id: "prompt-draft",
+        text: "Pull an article brief for my next planned keyword using my brand voice and verified internal links, then save a draft without publishing.",
+      },
+    ],
+    apps: [
+      {
+        id: "app-the-seo-agent-mcp",
+        name: "The SEO Agent",
+        description:
+          "Search Console quick wins, technical audits, keyword volume, AI visibility, briefs, and confirmed CMS publishing over The SEO Agent's MCP server with browser sign-in.",
+        iconUrl:
+          "https://pub-7b7e113230d048bdbf14e823d5e6437b.r2.dev/connector-store-assets/b3357fe0-1d05-42f8-8203-0c00bf1d7129.png",
+        server: {
+          name: "the-seo-agent",
+          transport: "http",
+          url: "https://www.theseoagent.ai/mcp",
+          auth: [{ id: "the-seo-agent-oauth", kind: "link", label: "Sign in" }],
+        },
+      },
+    ],
+    websiteUrl: "https://www.theseoagent.ai",
+    privacyPolicyUrl: "https://www.theseoagent.ai/privacy",
+    termsUrl: "https://www.theseoagent.ai/terms",
     skills: [],
   },
   tinyfish: {
