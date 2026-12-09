@@ -125,6 +125,7 @@ import {
   openCodeSignInMessage,
 } from "./opencode-config";
 import {
+  hasNewerOpenCodeAuthFileKey,
   hasOpenCodeMediaSignIn,
   hasOpenCodeProviderKey,
   readOpenCodeGoUsage,
@@ -1089,6 +1090,9 @@ export const BUILT_IN_PROVIDER_DRIVERS: readonly BuiltInProviderDriver[] = [
           );
           return ownKey !== null && ownKey !== context.apiKey("opencode");
         },
+        providerKeyOutdated: (provider) =>
+          cli.source === "managed" &&
+          Effect.runSync(hasNewerOpenCodeAuthFileKey(provider, { ...process.env, ...context.agentEnvironment?.() })),
         servesModel: context.servesModel,
         mcpServers: context.mcpServers,
         fitImage: context.fitImage,
