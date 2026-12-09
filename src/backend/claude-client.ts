@@ -422,6 +422,7 @@ interface ActiveTurn {
   retrying: boolean;
   retryStartedAt: number;
   retryAttempts: number;
+  overloadedRetries: number;
   sandboxBlockedWarned: boolean;
   unprompted: boolean;
   prompt: { requestedId: string | null; message: SDKUserMessage; retries: number } | null;
@@ -509,6 +510,8 @@ const CLAUDE_IDLE_THREAD_LIMIT = 1;
 const CLAUDE_BACKGROUND_QUIET_RELEASE_MS = 30 * 60_000;
 
 const CLAUDE_STOP_CONFIRM_MS = 10_000;
+
+const CLAUDE_OVERLOAD_HANDOFF_RETRIES = 3;
 
 const CLAUDE_MCP_START_WAIT_MS = 30_000;
 
@@ -2433,6 +2436,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
       retrying: false,
       retryStartedAt: 0,
       retryAttempts: 0,
+      overloadedRetries: 0,
       sandboxBlockedWarned: false,
       unprompted,
       prompt: null,
@@ -2703,6 +2707,18 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
     });
   }
 
+  #emitModelAtCapacity(runtime: ThreadRuntime, turn: ActiveTurn): void {
+    this.emit("notification", {
+      method: "error",
+      params: {
+        threadId: runtime.id,
+        turnId: turn.id,
+        willRetry: true,
+        error: { message: sourceText("error.backend.providerModelAtCapacity"), modelAtCapacity: true },
+      },
+    });
+  }
+
   #fail(error: Error): void {
     if (!this.#running) return;
     this.#running = false;
@@ -2773,6 +2789,8 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
       if (!turn.retrying) turn.retryStartedAt = now;
       turn.retrying = true;
       turn.retryAttempts = message.attempt;
+      turn.overloadedRetries =
+        message.error === "overloaded" || message.error_status === 529 ? turn.overloadedRetries + 1 : 0;
       const wait: TurnRetryWait = {
         attempt: message.attempt,
         maxAttempts: message.max_retries,
@@ -2795,6 +2813,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
         ),
         isTurnRetryWait(wait) ? wait : undefined,
       );
+      if (turn.overloadedRetries === CLAUDE_OVERLOAD_HANDOFF_RETRIES) this.#emitModelAtCapacity(runtime, turn);
       return;
     }
     if (
@@ -2803,6 +2822,7 @@ export class ClaudeAgentClient extends EventEmitter<ClientEvents> {
       runtime.activeTurn?.retrying
     ) {
       runtime.activeTurn.retrying = false;
+      runtime.activeTurn.overloadedRetries = 0;
       this.#emitTurnProgress(
         runtime,
         runtime.activeTurn,
