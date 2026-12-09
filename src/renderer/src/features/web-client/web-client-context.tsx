@@ -156,6 +156,7 @@ interface WebConversation {
   error?: string | null;
   trimmed?: boolean;
   olderError?: string | null;
+  olderLoading?: boolean;
   around?: boolean;
 }
 
@@ -353,6 +354,7 @@ export function createWebWorkspace(
   let queueListRunning: number | null = null;
   const readWrites = new Map<string, Promise<void>>();
   const conversationReads = new Map<string, number>();
+  const olderReads = new Map<string, number>();
   const aroundReads = new Map<string, number>();
   const heldDeltas = new Map<string, Array<Extract<AgentEvent, { type: "conversation-delta" }>>>();
   const hostEventListeners = new Set<(event: AgentEvent | TeamRealtimeEvent) => void>();
@@ -1777,6 +1779,13 @@ export function createWebWorkspace(
       });
   }
 
+  function setOlderLoading(id: string, olderLoading: boolean) {
+    setState((draft) => {
+      const item = draft.conversations[id];
+      if (item) item.olderLoading = olderLoading;
+    });
+  }
+
   async function load(id: string, older = false) {
     const current = generation;
     const previous = state.conversations[id];
@@ -1787,6 +1796,10 @@ export function createWebWorkspace(
     const before = older ? (previous?.page?.pageInfo.olderCursor ?? undefined) : undefined;
     if (older && !before) return;
     conversationReads.set(id, (conversationReads.get(id) ?? 0) + 1);
+    if (older) {
+      olderReads.set(id, (olderReads.get(id) ?? 0) + 1);
+      setOlderLoading(id, true);
+    }
     try {
       const page = await runtime.conversation(id, before);
       if (disposed || current !== generation) return;
@@ -1850,6 +1863,14 @@ export function createWebWorkspace(
         });
       throw error;
     } finally {
+      if (older) {
+        const olderLeft = (olderReads.get(id) ?? 1) - 1;
+        if (olderLeft > 0) olderReads.set(id, olderLeft);
+        else {
+          olderReads.delete(id);
+          if (!disposed) setOlderLoading(id, false);
+        }
+      }
       const reads = (conversationReads.get(id) ?? 1) - 1;
       if (reads > 0) conversationReads.set(id, reads);
       else {
