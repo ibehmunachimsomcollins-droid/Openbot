@@ -154,6 +154,7 @@ export interface AcpFlavor {
     sessionLost?: RegExp;
   };
   cancelLocallyThenResume?: true;
+  restartsWhenStopStaysBusy?: true;
   steerByPromptSince?: string;
   steerByPromptCapability?: string;
   interruptToolsOnStop?: true;
@@ -569,6 +570,7 @@ export const HERMES_ACP_FLAVOR: AcpFlavor = {
   refusesUntilRestart: hermesRefusal,
   lostServerUntilRestart: hermesGatewayLost,
   sessionBusy: hermesSessionBusy,
+  restartsWhenStopStaysBusy: true,
   configConflict: hermesRevisionConflict,
   listedModelRefused: hermesModelUnresolved,
   mcpServerLimit: HERMES_MCP_SERVER_LIMIT,
@@ -799,6 +801,7 @@ const CUSTOM_AGENT_FLAVORS: Readonly<Partial<Record<string, AcpFlavor>>> = {
     refusesUntilRestart: hermesRefusal,
     lostServerUntilRestart: hermesGatewayLost,
     sessionBusy: hermesSessionBusy,
+    restartsWhenStopStaysBusy: true,
     configConflict: hermesRevisionConflict,
     listedModelRefused: hermesModelUnresolved,
     mcpServerLimit: HERMES_MCP_SERVER_LIMIT,
