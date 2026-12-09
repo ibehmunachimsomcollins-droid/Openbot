@@ -29,6 +29,10 @@ const ANDROID_PLACE_FRAMES = 2;
 const ANDROID_PLACE_TIMEOUT_MS = 250;
 const OPENING_FOLLOW_MS = 600;
 const LANDED_DISTANCE = 2;
+// Growing replies briefly push the end below the composer before the list follows; ignore those blips.
+const LEAVE_END_DELAY_MS = 250;
+// After the keyboard closes the composer can shrink by a few px, which leaves the list a few px above the end.
+const AT_END_SLACK = 16;
 const LANDING_FALLBACK_MS = 1000;
 const SEND_SETTLE_FALLBACK_MS = 1000;
 const ARRIVAL_MEASURE_FRAMES = 30;
@@ -107,6 +111,12 @@ export function useChatMotion(
     transform: [{ translateY: -Math.max(0, keyboardHeight.get() - keyboardOffset) }],
   }));
   const composerHeight = useSharedValue(0);
+  // When the keyboard starts to close, the list goes back to its keyboard-free offset at once, but keyboardHeight
+  // eases down to 0 over the animation. Measuring "at the end" with that lagging value says the end is still covered.
+  const keyboardObstruction = () => {
+    "worklet";
+    return keyboardDismissed.get() ? 0 : Math.max(0, keyboardHeight.get() - keyboardOffset);
+  };
   const viewport = useSharedValue(0);
   const content = useSharedValue(0);
   const scrollOffset = useSharedValue(0);
@@ -150,9 +160,21 @@ export function useChatMotion(
   current.current = { lastUserId };
 
   const finishFirstMessage = useCallback(() => setResponseVisible(true), []);
+  const leaveLatestTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const leaveEndTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const updateAtLatest = useCallback((visible: boolean) => {
-    atLatestNow.current = visible;
-    setAtLatest(visible);
+    if (leaveLatestTimer.current !== null) clearTimeout(leaveLatestTimer.current);
+    leaveLatestTimer.current = null;
+    if (visible) {
+      atLatestNow.current = true;
+      setAtLatest(true);
+      return;
+    }
+    leaveLatestTimer.current = setTimeout(() => {
+      leaveLatestTimer.current = null;
+      atLatestNow.current = false;
+      setAtLatest(false);
+    }, LEAVE_END_DELAY_MS);
   }, []);
   const reveal = useCallback(() => {
     if (shown.current) return;
@@ -163,10 +185,27 @@ export function useChatMotion(
   const onListReady = useCallback((withRows: boolean) => setPlacedWithRows(withRows), []);
   const onEndSpaceChange = useCallback((size: number) => endSpace.set(size), [endSpace]);
   const updateAtScrollEnd = useCallback((atEnd: boolean) => {
-    atScrollEndNow.current = atEnd;
-    setAtScrollEnd(atEnd);
-    if (atEnd && landedSend.current === landingSend.current) setSendLanding(false);
+    if (leaveEndTimer.current !== null) clearTimeout(leaveEndTimer.current);
+    leaveEndTimer.current = null;
+    if (!atEnd) {
+      leaveEndTimer.current = setTimeout(() => {
+        leaveEndTimer.current = null;
+        atScrollEndNow.current = false;
+        setAtScrollEnd(false);
+      }, LEAVE_END_DELAY_MS);
+      return;
+    }
+    atScrollEndNow.current = true;
+    setAtScrollEnd(true);
+    if (landedSend.current === landingSend.current) setSendLanding(false);
   }, []);
+  useEffect(
+    () => () => {
+      if (leaveLatestTimer.current !== null) clearTimeout(leaveLatestTimer.current);
+      if (leaveEndTimer.current !== null) clearTimeout(leaveEndTimer.current);
+    },
+    [],
+  );
 
   useLayoutEffect(() => {
     if (holdOpening) heldOpening.current = true;
@@ -326,7 +365,7 @@ export function useChatMotion(
         content.get(),
         viewport.get(),
         scrollOffset.get(),
-        composerHeight.get() + Math.max(0, keyboardHeight.get() - keyboardOffset),
+        composerHeight.get() + keyboardObstruction(),
       ),
     (visible, previous) => {
       if (visible !== previous) scheduleOnRN(updateAtLatest, visible);
@@ -339,7 +378,8 @@ export function useChatMotion(
         content.get(),
         viewport.get(),
         scrollOffset.get(),
-        Math.max(endSpace.get(), composerHeight.get() + Math.max(0, keyboardHeight.get() - keyboardOffset)),
+        Math.max(endSpace.get(), composerHeight.get() + keyboardObstruction()),
+        AT_END_SLACK,
       ),
     (atEnd, previous) => {
       if (atEnd !== previous) scheduleOnRN(updateAtScrollEnd, atEnd);
