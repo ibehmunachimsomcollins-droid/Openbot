@@ -794,6 +794,7 @@ export const messages = {
   "settings.voice.apiKey.removeFailed": "無法移除 API 金鑰，請重試。",
   "settings.voice.speech.section": "語音回覆",
   "settings.voice.speech.model.description": "在這台電腦上朗讀回覆，支援 31 種語言。",
+  "settings.voice.speech.model.kokoro.description": "在這台電腦上朗讀回覆，支援中文和英文，也能讀中英混排的回覆。",
   "settings.voice.speech.readReplies.title": "朗讀回覆",
   "settings.voice.speech.readReplies.description": "你用聽寫傳送訊息時，會朗讀回覆。再次聽寫即可停止朗讀。",
   "settings.voice.speech.codexLive.title": "Codex 即時語音",
