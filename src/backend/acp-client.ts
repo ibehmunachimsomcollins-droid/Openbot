@@ -328,6 +328,7 @@ interface AcpTurn {
   signInLost: boolean;
   failureCause: CauseCode | null;
   stoppedByOpenBot: boolean;
+  stoppedAtUsageLimit: boolean;
   refusedTool: boolean;
   needsFreshSession: boolean;
   accountLink: string | null;
@@ -531,6 +532,10 @@ function ownReplyStep(update: SessionUpdate): "reported" | "open" | null {
   if (update.sessionUpdate === "tool_call_update")
     return update.status === "completed" || update.status === "failed" ? "reported" : null;
   return OWN_REPLY_UPDATES.has(update.sessionUpdate) ? "open" : null;
+}
+
+function usageLimitFailure(turn: AcpTurn): string | null {
+  return turn.failureCause === "usage_limit" ? turn.providerError : null;
 }
 
 function ownReplyQuiet(turn: AcpTurn): boolean {
@@ -2880,6 +2885,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       signInLost: false,
       failureCause: null,
       stoppedByOpenBot: false,
+      stoppedAtUsageLimit: false,
       refusedTool: false,
       needsFreshSession: false,
       accountLink: null,
@@ -3190,13 +3196,15 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
         turn.providerError = textToolCallFailure;
       }
       const status =
-        turn.stopped || response.stopReason === "cancelled"
-          ? "interrupted"
-          : response.stopReason === "end_turn"
-            ? turn.providerError
-              ? "failed"
-              : "completed"
-            : "failed";
+        turn.stoppedAtUsageLimit && !turn.stopped
+          ? "failed"
+          : turn.stopped || response.stopReason === "cancelled"
+            ? "interrupted"
+            : response.stopReason === "end_turn"
+              ? turn.providerError
+                ? "failed"
+                : "completed"
+              : "failed";
       yield* this.#completeTurn(
         thread,
         turn,
@@ -3207,6 +3215,10 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
         yield* this.#endAgentProcess(sourceText("error.provider.acpSignInLost", { provider: this.#label }));
     } catch (error) {
       if (turn.stallCancel !== null && !turn.stopped) return;
+      if (turn.stoppedAtUsageLimit && !turn.stopped) {
+        yield* this.#completeTurn(thread, turn, "failed", usageLimitFailure(turn));
+        return;
+      }
       const transport = thread.transport;
       const serverLost = !turn.stopped && !transport && this.#flavor.serverLost?.(error) === true;
       const failure = turn.stopped
@@ -3966,6 +3978,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
       if (id) thread.shownIds.add(id);
     }
     if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text") {
+      if (turn.stoppedAtUsageLimit) return;
       if (this.#flavor.noiseChunk?.test(update.content.text)) return;
       if (this.#flavor.signInLostChunk?.test(update.content.text)) {
         turn.receivedOutput = true;
@@ -3998,6 +4011,7 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
         turn.receivedOutput = true;
         turn.failureCause = "usage_limit";
         turn.providerError = quota;
+        this.#stopAtUsageLimit(thread, turn);
         return;
       }
       if (this.#flavor.resumesAnswerAfterThought?.report.test(update.content.text)) {
@@ -4477,6 +4491,27 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     );
   }
 
+  #stopAtUsageLimit(thread: AcpThread, turn: AcpTurn): void {
+    if (turn.stopped || turn.stoppedByOpenBot || turn.stoppedAtUsageLimit || turn.completing) return;
+    turn.stoppedAtUsageLimit = true;
+    Effect.runFork(this.#endAtUsageLimit(thread, turn).pipe(Effect.forkIn(this.#scope, { startImmediately: true })));
+  }
+
+  readonly #endAtUsageLimit = Effect.fn("AcpAgentClient.endAtUsageLimit")(function* (
+    this: AcpAgentClient,
+    thread: AcpThread,
+    turn: AcpTurn,
+  ) {
+    turn.stoppedAtUsageLimit = true;
+    yield* providerCall(() => this.#sessionConnection(thread).cancel({ sessionId: thread.id })).pipe(
+      Effect.timeoutOption(ACP_STOP_GRACE_MS),
+      Effect.ignore,
+    );
+    if (turn.task) yield* Fiber.await(turn.task).pipe(Effect.timeoutOption(ACP_STOP_GRACE_MS));
+    if (turn.stopped) return;
+    yield* this.#abandonTurn(thread, turn, "failed", usageLimitFailure(turn));
+  });
+
   readonly #abandonTurn = Effect.fn("AcpAgentClient.abandonTurn")(function* (
     this: AcpAgentClient,
     thread: AcpThread,
@@ -4521,6 +4556,10 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
         yield* Effect.sleep(Math.min(silenceLimit - silentFor, limit));
         continue;
       }
+      if (usageLimitFailure(turn) !== null) {
+        yield* this.#endAtUsageLimit(thread, turn);
+        return;
+      }
       this.emit("diagnostic", `${this.#label} sent nothing for ${silentFor} ms; ending turn ${turn.id}.`);
       const failure = this.#stallFailure(thread, turn);
       turn.stallCancel = "waiting";
@@ -4558,6 +4597,10 @@ export class AcpAgentClient extends EventEmitter<ClientEvents> {
     const silentFor = Date.now() - turn.lastActivityAt;
     if (limit === undefined || turn.awaitingCommands || silentFor < this.#silenceLimit(turn, limit)) return false;
     if (thread.activeTurn !== turn || turn.completing || turn.stopped) return false;
+    if (usageLimitFailure(turn) !== null) {
+      yield* this.#endAtUsageLimit(thread, turn);
+      return true;
+    }
     const sdkHarness = this.#flavor.sdkHarness;
     const logged = sdkHarness?.silentFailure?.(this.options.argv, thread.id, turn.startedAt) ?? null;
     this.emit("diagnostic", `${this.#label} sent nothing for ${silentFor} ms; ending turn ${turn.id}.`);
