@@ -151,7 +151,12 @@ import {
   setAboveAppsXWayland,
   takeXWaylandRestartMarker,
 } from "./linux-wayland-output";
-import { openLocalServerControl, takeLocalServerChildEnvironment } from "./local-server-child";
+import {
+  isDamagedDatabaseFailure,
+  LOCAL_SERVER_DAMAGED_DATABASE_EXIT_CODE,
+  openLocalServerControl,
+  takeLocalServerChildEnvironment,
+} from "./local-server-child";
 import { MacHapticFeedback } from "./mac-haptic-feedback";
 import {
   configureApplicationMenu,
@@ -2166,6 +2171,8 @@ if (!hasSingleInstanceLock) {
           translate("startup.failedBody", { message: localizeSourceText(message, locale) }),
         );
       }
+      if (localServerChild && isDamagedDatabaseFailure(error))
+        startHaltExitCode = LOCAL_SERVER_DAMAGED_DATABASE_EXIT_CODE;
       app.quit();
     });
 }
