@@ -21,7 +21,7 @@ export const messages = {
   "mobile.watch.approval.onPhone": "請在 iPhone 上檢視並回復該請求。",
   "mobile.watch.question.onPhone": "請在 iPhone 上回答該問題。",
   "mobile.watch.question.private": "該回答為私密內容。請在 iPhone 上輸入。",
-  "mobile.watch.list.pinned": "已固定",
+  "mobile.watch.list.pinned": "已置頂",
   "mobile.watch.settings.title": "設定",
   "mobile.watch.settings.theme": "伺服器配色",
   "mobile.watch.settings.themeDetail": "在主螢幕和清單中顯示伺服器標誌的顏色。",

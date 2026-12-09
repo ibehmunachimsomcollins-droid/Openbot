@@ -20,7 +20,7 @@ export const messages = {
   "mobile.watch.approval.onPhone": "请在 iPhone 上查看并回复该请求。",
   "mobile.watch.question.onPhone": "请在 iPhone 上回答该问题。",
   "mobile.watch.question.private": "该回答为私密内容。请在 iPhone 上输入。",
-  "mobile.watch.list.pinned": "已固定",
+  "mobile.watch.list.pinned": "已置顶",
   "mobile.watch.settings.title": "设置",
   "mobile.watch.settings.theme": "服务器配色",
   "mobile.watch.settings.themeDetail": "在主屏幕和列表中显示服务器标志的颜色。",

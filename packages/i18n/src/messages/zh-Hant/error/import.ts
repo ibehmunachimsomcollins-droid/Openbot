@@ -105,7 +105,7 @@ export const messages = {
     "{name}：該工作流需要新的 Webhook 地址。請開啟它，重新生成地址，併發給傳送方。",
   "error.import.transferWorkflowConnection":
     "{name}：在這裡連線後，請重新選擇該工作流的 Slack、Discord 或 Telegram 連線。",
-  "error.import.transferWorkflowNewer": "{name}：部分步驟需要更新版本的 OpenBot。它們會保留為鎖定的備註。",
+  "error.import.transferWorkflowNewer": "{name}：部分步驟需要更新版本的 OpenBot。它們會保留為鎖定的便籤。",
   "error.import.transferWorkflowNewerSettings": "{name}：部分設定需要更新版本的 OpenBot。請開啟該工作流並檢查其步驟。",
   "error.import.transferWorkflowPaused": "匯入的工作流已暫停。請檢查每個工作流，然後恢復它。",
   "error.import.transferHistorySkipped": "{name}：檔案中的對話記錄無效，未匯入。",
